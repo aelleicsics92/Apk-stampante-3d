@@ -1146,7 +1146,7 @@ function viewQueue() {
   };
   const bbc = BBP() && bbCfg().dev ? `<div class="qi" id="bbcard" style="margin-bottom:10px">${bbCardInner()}</div>` : '';
   return `${bbc}<div class="stats" style="grid-template-columns:repeat(2,1fr)"><div class="stat"><b>${todo.length}</b><span>Da stampare</span></div><div class="stat"><b>${miss}</b><span>Piatti mancanti</span></div></div>
-  <div class="list">${todo.map(item).join('') || '<div class="empty">Coda vuota. Tocca + per aggiungere cosa stampare.</div>'}</div>`;
+  ${todo.length ? [['w', 'In lavorazione', todo.filter(q => q.pl.some(Boolean))], ['c', 'In coda', todo.filter(q => !q.pl.some(Boolean))]].map(([k, t, L]) => { const o = (V.qs || { w: 1 })[k]; return `<div class="qsec"><button class="qsh" data-a="qsec" data-k="${k}"><span class="qarr${o ? ' o' : ''}">▸</span>${t}<span class="qcnt">${L.length}</span></button>${o ? `<div class="list">${L.map(item).join('') || '<div class="empty" style="padding:10px">Nessun progetto</div>'}</div>` : ''}</div>`; }).join('') : '<div class="empty">Coda vuota. Tocca + per aggiungere cosa stampare.</div>'}`;
 }
 function queueSheet() {
   let pr = null;
@@ -1219,7 +1219,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v4.9</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.0</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
@@ -1418,6 +1418,7 @@ document.addEventListener('click', e => {
     if (act === 'qpl') { const q = S.queue.find(x => x.id === id); if (q) { e.preventDefault(); qTick(q, +a.dataset.i); } return; }
     if (act === 'qfail') { const q = S.queue.find(x => x.id === id); if (q) qFail(q, +a.dataset.i); return; }
     if (act === 'qcol') { const q = S.queue.find(x => x.id === id); if (q) qChoose(q, +a.dataset.i, +a.dataset.j); return; }
+    if (act === 'qsec') { V.qs = V.qs || { w: 1 }; V.qs[a.dataset.k] = V.qs[a.dataset.k] ? 0 : 1; render(); return; }
     if (act === 'qtog') { V.qo = V.qo || {}; V.qo[id] = !V.qo[id]; render(); return; }
     if (act === 'qn') { const q = S.queue.find(x => x.id === id); if (q) { const d = +a.dataset.d; if (d > 0) { q.pl.push(0); (q.pn = q.pn || [])[q.pl.length - 1] = 'Piatto ' + q.pl.length; } else if (q.pl.length > 1) { q.pl.pop(); if (q.pn) q.pn.length = q.pl.length; } touch('queue', q); render(); } return; }
     if (act === 'qdel') { const q = S.queue.find(x => x.id === id); if (q) { q.d = 1; touch('queue', q); render(); } return; }
