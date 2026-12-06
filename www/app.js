@@ -347,7 +347,7 @@ function openSheet(title, body, o = {}) {
     else { sh.style.transform = ''; el.style.background = ''; }
   });
 }
-function removeSheet() { if (sheet) { sheet.el.remove(); sheet = null; } clearAC(); }
+function removeSheet() { if (sheet) { sheet.el.remove(); sheet = null; } clearAC(); if (SY.pend) { SY.pend = 0; setTimeout(render, 0); } }
 function closeSheet() { removeSheet(); if (history.state && history.state.sheet) { skipPop = true; history.back(); } }
 try {
   const A = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
@@ -1292,7 +1292,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.7</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.8</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
@@ -1432,7 +1432,7 @@ async function syncNow(manual) {
     }
     S.meta.dirty = {}; S.meta.photoDirty = {}; save();
     SY.state = 'ok'; SY.msg = '';
-    if (changed && !sheet) render();
+    if (changed) { if (!sheet) render(); else SY.pend = 1; }
     if (manual) toast('Sincronizzato');
   } catch (e) {
     SY.state = 'err'; SY.msg = String(e.message || e);
