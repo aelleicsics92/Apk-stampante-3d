@@ -1008,14 +1008,15 @@ function printSheet(p, isNew) {
         const gain = num($('#pp', el).value) - c.tot;
         $('#pgain', el).innerHTML = `Margine sul prezzo inserito: <b class="${gain >= 0 ? 'pos' : 'neg'}">${eur(gain)}</b>${c.est ? ' (costo filamento stimato)' : ''}`;
       };
+      const syncT = () => { const t = readRows($('#crows', el)).reduce((a, r) => a + r.mm, 0); if (t > 0) { $('#ph', el).value = Math.floor(t / 60) || ''; $('#pm', el).value = t % 60 || ''; } };
       bindRows(el, upd); upd();
       el.addEventListener('input', e => {
-        if (e.target.matches('.cth,.ctmn')) { const t = readRows($('#crows', el)).reduce((a, r) => a + r.mm, 0); if (t > 0) { $('#ph', el).value = Math.floor(t / 60) || ''; $('#pm', el).value = t % 60 || ''; } }
+        if (e.target.matches('.cth,.ctmn')) syncT();
         if (e.target.matches('#ph,#pm,#pp,#pex,#plv,.cg,.cth,.ctmn')) upd();
       });
       $('#padd', el).onclick = () => { $('#crows', el).insertAdjacentHTML('beforeend', rowHtml({ fid: '', name: '', g: '' }, 1)); bindRows(el, upd); $$('.cname', el).pop().focus(); };
       el.addEventListener('click', e => {
-        const b = e.target.closest('[data-a=delrow]'); if (b) { if ($$('.crow', el).length > 1) b.closest('.crow').remove(); else { $('.cname', el).value = ''; $('.cname', el).dataset.fid = ''; $('.cg', el).value = ''; } upd(); }
+        const b = e.target.closest('[data-a=delrow]'); if (b) { if ($$('.crow', el).length > 1) b.closest('.crow').remove(); else { $('.cname', el).value = ''; $('.cname', el).dataset.fid = ''; $('.cg', el).value = ''; } syncT(); upd(); }
         const pc = e.target.closest('[data-pp]'); if (pc) { pid = pc.dataset.pp; $('#ppr', el).innerHTML = prChips(pid, 'data-pp'); upd(); }
       });
       const acOut = () => $$('.onm', el).forEach(inp => { if (inp.dataset.ac) return; inp.dataset.ac = 1; attachAC(inp, q => list('prints').filter(x => x.id !== p.id && (!q || x.nome.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.nome.localeCompare(b.nome)).map(x => ({ label: x.nome, p: x })), it => { inp.value = it.label; inp.dataset.pid = it.p.id; }); inp.addEventListener('input', () => { inp.dataset.pid = ''; }); });
@@ -1257,7 +1258,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.5</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.6</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
