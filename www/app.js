@@ -485,7 +485,7 @@ function sellSheet(p) {
     const q = Math.max(1, Math.round(num($('#svq', el).value) || 1)), prezzo = num($('#svp', el).value), data = $('#svd', el).value || isoD(new Date());
     if (!pr) pr = list('prints').find(x => x.nome.toLowerCase() === nome.toLowerCase()) || null;
     const o = pr && list('prints').find(x => x.id === pr.id), has = o && (printGrams(o) > 0 || o.minuti > 0);
-    const rec = { id: uid(), pid: o ? o.id : '', nome, qty: q, prezzo, costo: has ? Math.round(printCalc(o).tot * 100) / 100 : 0, data };
+    const rec = { id: uid(), pid: o ? o.id : '', nome, qty: q, prezzo, costo: o ? Math.round(unitCost(o) * 100) / 100 : 0, data };
     if (o && $('#svs', el).checked && o.scorta > 0) {
       const cp = o.cp = o.cp || []; while (cp.length < o.scorta) cp.push([]);
       let idx = $$('.svc:checked', el).map(x => +x.dataset.i); for (let i = 0; idx.length < q && i < o.scorta; i++) if (!idx.includes(i)) idx.push(i);
@@ -538,6 +538,26 @@ function qApply(q, i) { // segna fatto: scala i filamenti assegnati; ritorna i g
   q.pl[i] = 1; touch('queue', q); qCompleted(q); return miss;
 }
 const cpOn = p => !(p.colori || []).some(c => c.fid);
+/* ---------- progetti batch: producono altri articoli ---------- */
+const outList = p => (p.out || []).filter(x => x.q > 0 && x.pid !== p.id).map(x => ({ o: list('prints').find(y => y.id === x.pid), q: x.q })).filter(x => x.o);
+const unitCost = p => (p.cN > 0 ? p.cMed : ((printGrams(p) > 0 || p.minuti > 0) ? printCalc(p).tot : 0));
+function produce(p) { // carica a magazzino gli articoli collegati; ritorna il record per l'annullo
+  const L = outList(p), rec = [];
+  const total = (printGrams(p) > 0 || p.minuti > 0) ? printCalc(p).tot : 0, byG = L.every(x => printGrams(x.o) > 0);
+  const W = L.reduce((a, x) => a + x.q * (byG ? printGrams(x.o) : 1), 0) || 1;
+  L.forEach(({ o, q }) => {
+    const unit = total * (q * (byG ? printGrams(o) : 1) / W) / q, b = { s: o.scorta || 0, n: o.cN || 0, m: o.cMed || 0, c: (o.cp || []).length };
+    o.cMed = ((o.cMed || 0) * (o.cN || 0) + unit * q) / ((o.cN || 0) + q); o.cN = (o.cN || 0) + q;
+    o.scorta = (o.scorta || 0) + q; o.cp = o.cp || []; for (let i = 0; i < q; i++) o.cp.push([]);
+    touch('prints', o); rec.push({ pid: o.id, q, b });
+  });
+  p.nf = (p.nf || 0) + 1; touch('prints', p); return rec;
+}
+function unproduce(p, rec) {
+  (rec || []).forEach(r => { const o = list('prints').find(x => x.id === r.pid); if (!o) return; o.scorta = Math.max(0, (o.scorta || 0) - r.q); (o.cp = o.cp || []).length = Math.min(o.cp.length, Math.max(0, o.scorta)); o.cN = r.b.n; o.cMed = r.b.m; touch('prints', o); });
+  p.nf = Math.max(0, (p.nf || 0) - 1); touch('prints', p);
+}
+const isTargetOf = p => list('prints').filter(b => !b.d && (b.out || []).some(x => x.pid === p.id));
 const CPSEP = /\s+\+\s+|\s*[,;]\s*/;
 const fn0 = t => { const f = list('filaments').find(f => fname(f).toLowerCase() === t.toLowerCase()); return f ? [t] : null; };
 function cpFixAll() {
@@ -567,12 +587,14 @@ function qUndo(q, i) {
   for (const d of (q.cn || [])[i] || []) { const f = fil(d.fid); if (f) { f.nuove = Math.max(0, f.nuove - d.dn); f.usate = Math.max(0, f.usate - d.du); f.residuo = Math.max(0, f.residuo - d.dr); touch('filaments', f); } }
   if (q.cn) q.cn[i] = [];
   q.pl[i] = 0; q.d = 0;
-  if (q.sc) { const o = list('prints').find(x => x.id === q.pid); if (o) { o.scorta = Math.max(0, (o.scorta || 0) - 1); (o.cp = o.cp || []).pop(); touch('prints', o); } q.sc = 0; }
+  if (q.sc && q.so) { const o = list('prints').find(x => x.id === q.pid); if (o) unproduce(o, q.so); q.so = null; q.sc = 0; }
+  else if (q.sc) { const o = list('prints').find(x => x.id === q.pid); if (o) { o.scorta = Math.max(0, (o.scorta || 0) - 1); (o.cp = o.cp || []).pop(); touch('prints', o); } q.sc = 0; }
   touch('queue', q);
 }
 function qCompleted(q) {
   if (!q.pid || q.sc || !q.pl.every(Boolean)) return;
   const o = list('prints').find(x => x.id === q.pid); if (!o) return;
+  if (outList(o).length) { q.so = produce(o); q.sc = 1; toast(`${o.nome} completato: ` + outList(o).map(x => x.q + '× ' + x.o.nome).join(', ')); return; }
   o.scorta = (o.scorta || 0) + 1; (o.cp = o.cp || []).push(cpOn(o) ? qCopyColors(q) : []); touch('prints', o); q.sc = 1; toast(`${o.nome} completato: +1 in magazzino`);
 }
 function colorPicker(title, g, cb) {
@@ -657,8 +679,13 @@ function syncQueueFromPrint(p) {
 }
 function ensureQueue(p) {
   if (!p || p.d) return;
+  const bs = isTargetOf(p); if (bs.length) { bs.forEach(ensureQ1); return; }
+  ensureQ1(p);
+}
+function ensureQ1(p) {
+  if (!p || p.d) return;
   syncQueueFromPrint(p);
-  if ((p.scorta || 0) > 0) return;
+  if (outList(p).length ? outList(p).every(x => (x.o.scorta || 0) >= x.q) : (p.scorta || 0) > 0) return;
   if (list('queue').some(x => x.pid === p.id && x.id !== 'auto_' + p.id && !x.pl.every(Boolean))) return;
   const pl = platesOf(p), pls = pl.length ? pl : [{ name: 'Piatto 1', colors: [] }], id = 'auto_' + p.id;
   let q = S.queue.find(x => x.id === id);
@@ -669,17 +696,19 @@ function ensureQueue(p) {
 }
 const soldN = id => list('sales').filter(x => x.pid === id).reduce((a, x) => a + (x.qty || 1), 0);
 function printCard(p) {
-  const g = printGrams(p), has = g > 0 || p.minuti > 0, c = has ? printCalc(p) : null, m = c ? p.prezzo - c.tot : null;
+  const g = printGrams(p), has = g > 0 || p.minuti > 0, c = has ? printCalc(p) : null, uc = unitCost(p), bo = outList(p), m = (c || p.cN > 0) ? p.prezzo - uc : null;
   const ph = PHOTOS[p.id] && PHOTOS[p.id].data;
   return `<div class="card" data-id="${p.id}" data-c="p">
     <div class="crow1">${ph ? `<img class="thumb" src="${ph}" alt="">` : '<div class="thumb">🧸</div>'}
       <div class="ti"><div class="name">${esc(p.nome)}</div><div class="small">${p.minuti ? '⏱ ' + fmtT(p.minuti) : ''}${p.minuti && g ? ' · ' : ''}${g ? '⚖ ' + Math.round(g) + ' g' : ''}${(() => { const np = new Set((p.colori || []).map(c => c.piatto).filter(Boolean)).size || (p.piatti || []).length; return np ? ' · 🍽 ' + np + ' piatti' : ''; })()}${!has ? 'ore e grammi da inserire' : ''}</div></div>
-      <div class="money">${eur(p.prezzo).replace(',00', '')}<small>${c ? 'costo ' + eur(c.tot) + ' · <span class="' + (m >= 0 ? 'pos' : 'neg') + '">' + (m >= 0 ? '+' : '') + eur(m) + '</span>' : 'prezzo'}</small></div></div>
+      <div class="money">${bo.length ? 'Batch' : eur(p.prezzo).replace(',00', '')}<small>${bo.length ? 'costo ' + eur(uc) : (c || p.cN > 0) ? 'costo ' + eur(uc) + (p.cN > 0 ? ' (medio)' : '') + ' · <span class="' + (m >= 0 ? 'pos' : 'neg') + '">' + (m >= 0 ? '+' : '') + eur(m) + '</span>' : 'prezzo'}</small></div></div>
     <div class="dots">${(p.colori || []).slice(0, 3).map(x => `<span class="dot ${hexOf(x) ? '' : 'x'}"><i style="background:${esc(hexOf(x))}"></i>${esc(x.nome)}</span>`).join('')}${(p.colori || []).length > 3 ? `<span class="dot x">+${p.colori.length - 3}</span>` : ''}</div>
     ${cpOn(p) && (p.cp || []).slice(0, p.scorta || 0).some(x => x.length) ? `<div class="dots" style="margin-bottom:6px">${(p.cp || []).slice(0, p.scorta || 0).map((x, i) => x.length ? `<span class="dot"><b style="font-weight:700;color:#6b7280">${i + 1}</b>${x.map(c => `<i style="background:${esc(c.h || '#999')}"></i>${esc(c.n)}`).join(' ')}</span>` : '').join('')}</div>` : ''}
+    ${bo.length ? `<div class="dots" style="margin-bottom:6px">${bo.map(x => `<span class="dot">${x.q}× ${esc(x.o.nome)}</span>`).join('')}</div>
+    <div class="meta"><div class="stp">Fatte <b>${p.nf || 0}</b></div><button class="chip sellb" data-a="pn" data-id="${p.id}" data-d="1">＋ Stampa completata</button></div></div>` : `
     <div class="meta"><div class="stp">In magazzino <button data-a="pn" data-id="${p.id}" data-d="-1">−</button><b>${p.scorta || 0}</b><button data-a="pn" data-id="${p.id}" data-d="1">+</button></div>
       <button class="chip sellb" data-a="sell" data-id="${p.id}">💰 Vendi${soldN(p.id) ? ' · ' + soldN(p.id) : ''}</button>
-      ${p.file ? `<a class="lk has small" data-a="pfile" data-id="${p.id}">📎 File 3D</a>` : ''}</div></div>`;
+      ${p.file ? `<a class="lk has small" data-a="pfile" data-id="${p.id}">📎 File 3D</a>` : ''}</div></div>`}`;
 }
 
 /* ---------- calcolatore ---------- */
@@ -932,6 +961,7 @@ function matchStock(type, hex) {
   return bd < 70 ? best : null;
 }
 const plRow = n => `<div class="plr"><input class="inp ppn" type="text" ${OF} placeholder="Nome piatto (es. Corpo)" value="${esc(n)}"><button type="button" data-a="delpl" tabindex="-1">✕</button></div>`;
+const outRow = x => { const o = x && list('prints').find(y => y.id === x.pid); return `<div class="orow" style="display:flex;gap:6px;margin-bottom:6px"><input class="inp onm" type="text" ${OF} autocomplete="off" placeholder="Articolo prodotto (es. Cane Palloncino NEW)" value="${esc(o ? o.nome : '')}" data-pid="${x ? esc(x.pid) : ''}" style="flex:1;min-width:0"><input class="inp oq" type="number" min="1" step="1" inputmode="numeric" ${OF} value="${x ? x.q : 1}" style="width:70px"><button type="button" data-a="delout" tabindex="-1">✕</button></div>`; };
 function printSheet(p, isNew) {
   isNew = isNew || !p; p = p || { id: uid(), nome: '', prezzo: 0, scorta: 0, minuti: 0, colori: [], note: '', foto: 0, fu: 0 };
   if (!p.id) p = { ...p, id: uid() };
@@ -943,6 +973,8 @@ function printSheet(p, isNew) {
     <div class="g2"><div class="f"><label>Prezzo vendita €</label><input id="pp" type="number" min="0" step="any" inputmode="decimal" ${OF} value="${p.prezzo || ''}"></div>
     <div class="f"><label>Pezzi in magazzino</label><input id="ps" type="number" min="0" step="1" inputmode="numeric" ${OF} value="${p.scorta || 0}"></div></div>
     <div id="pcp"></div>
+    <div class="lab" style="margin:8px 0 4px">Pezzi prodotti da questo progetto (solo se è un batch)</div><div id="orows">${(p.out || []).map(x => outRow(x)).join('')}</div>
+    <button class="btn sm" type="button" id="oadd" style="margin-bottom:10px">+ Articolo prodotto</button>
     <div class="g2"><div class="f"><label>Ore stampa</label><input id="ph" type="number" min="0" step="1" inputmode="numeric" ${OF} value="${Math.floor((p.minuti || 0) / 60) || ''}"></div>
     <div class="f"><label>Minuti</label><input id="pm" type="number" min="0" max="59" step="1" inputmode="numeric" ${OF} value="${(p.minuti || 0) % 60 || ''}"></div></div>
     <div id="ppr">${prChips(pid, 'data-pp')}</div>
@@ -986,6 +1018,10 @@ function printSheet(p, isNew) {
         const b = e.target.closest('[data-a=delrow]'); if (b) { if ($$('.crow', el).length > 1) b.closest('.crow').remove(); else { $('.cname', el).value = ''; $('.cname', el).dataset.fid = ''; $('.cg', el).value = ''; } upd(); }
         const pc = e.target.closest('[data-pp]'); if (pc) { pid = pc.dataset.pp; $('#ppr', el).innerHTML = prChips(pid, 'data-pp'); upd(); }
       });
+      const acOut = () => $$('.onm', el).forEach(inp => { if (inp.dataset.ac) return; inp.dataset.ac = 1; attachAC(inp, q => list('prints').filter(x => x.id !== p.id && (!q || x.nome.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.nome.localeCompare(b.nome)).map(x => ({ label: x.nome, p: x })), it => { inp.value = it.label; inp.dataset.pid = it.p.id; }); inp.addEventListener('input', () => { inp.dataset.pid = ''; }); });
+      acOut();
+      $('#oadd', el).onclick = () => { $('#orows', el).insertAdjacentHTML('beforeend', outRow(null)); acOut(); $$('.onm', el).pop().focus(); };
+      el.addEventListener('click', e => { const b = e.target.closest('[data-a=delout]'); if (b) b.closest('.orow').remove(); });
       $('#p3b', el).onclick = () => $('#p3f', el).click();
       $('#p3f', el).onchange = async e => {
         const f = e.target.files[0]; if (!f) return;
@@ -1016,6 +1052,7 @@ function printSheet(p, isNew) {
         if (photo) { PHOTOS[p.id] = { fu: p.fu, data: photo }; S.meta.photoDirty[p.id] = 1; } else { delete PHOTOS[p.id]; S.meta.photoDirty[p.id] = -1; }
         jset(PH, PHOTOS);
       }
+      p.out = $$('.orow', el).map(r => { const inp = $('.onm', r), nm = inp.value.trim().toLowerCase(), t = (inp.dataset.pid && list('prints').find(x => x.id === inp.dataset.pid)) || list('prints').find(x => x.nome.toLowerCase() === nm); return t && t.id !== p.id ? { pid: t.id, q: Math.max(1, Math.round(num($('.oq', r).value) || 1)) } : null; }).filter(Boolean);
       { const old = p.cp || []; p.cp = $$('.cpi', el).map((x, i) => { const t = x.value.trim(); if (!t) return []; const prev = old[i] || []; return (fn0(t) || t.split(CPSEP)).filter(Boolean).map(n => { const o = prev.find(c => c.n === n); if (o) return o; const L = n.toLowerCase(), fs = list('filaments'), f = fs.find(f => fname(f).toLowerCase() === L) || (fs.filter(f => (f.color || '').toLowerCase() === L).length === 1 ? fs.find(f => (f.color || '').toLowerCase() === L) : null); return f ? { n: fname(f), h: f.hex || '' } : { n, h: '' }; }); }); }
       if (!S.prints.includes(p)) S.prints.push(p);
       touch('prints', p); ensureQueue(p); render();
@@ -1220,7 +1257,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.3</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.4</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
@@ -1375,6 +1412,13 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function stepFil(id, k, d) { const f = fil(id); if (k === 'nuove' && d > 0) f.riordina = 0; f[k] = Math.max(0, (f[k] || 0) + d); if (k === 'nuove') f.residuo = Math.max(0, f.residuo + d * f.peso); touch('filaments', f); render(); }
 function stepPrint(id, d) {
   const p = list('prints').find(x => x.id === id), prev = []; let used = 0;
+  if (outList(p).length) {
+    if (d < 0) return;
+    for (const c of p.colori || []) { const f = fil(c.fid); if (f && num(c.g) > 0) { prev.push(JSON.stringify(f)); used += num(c.g); consume(f, num(c.g)); touch('filaments', f); } }
+    const rec = produce(p); ensureQueue(p); render();
+    toast('Stampa completata: ' + outList(p).map(x => x.q + '× ' + x.o.nome).join(', ') + (used ? ` · scalati ${Math.round(used)} g` : ''), () => { unproduce(p, rec); prev.forEach(j => { const o = JSON.parse(j), f = fil(o.id); Object.assign(f, o); touch('filaments', f); }); ensureQueue(p); render(); });
+    return;
+  }
   if (d > 0) for (const c of p.colori || []) { const f = fil(c.fid); if (f && num(c.g) > 0) { prev.push(JSON.stringify(f)); used += num(c.g); consume(f, num(c.g)); touch('filaments', f); } }
   const was = p.scorta || 0, cpb = JSON.stringify(p.cp || []); p.scorta = Math.max(0, was + d); p.cp = p.cp || []; if (d > 0) p.cp.push([]); else p.cp.shift(); touch('prints', p); ensureQueue(p); render();
   toast(d > 0 ? (used ? `+1 ${p.nome} · scalati ${Math.round(used)} g` : `+1 ${p.nome}`) : `−1 ${p.nome}`, () => {
