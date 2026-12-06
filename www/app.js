@@ -497,6 +497,40 @@ function sellSheet(p) {
     toast('Vendita registrata'); render();
   } });
 }
+
+function quickSell(p) {
+  const o = list('prints').find(x => x.id === p.id) || p, sc = Math.max(0, Math.floor(o.scorta || 0));
+  if (sc < 1) { toast('Nessun pezzo in magazzino'); return; }
+  const cp = o.cp || [], useC = cpOn(o), n = Math.min(sc, 30), keyOf = i => (cp[i] || []).map(c => c.n).join(' + ');
+  const groups = []; if (useC) for (let i = 0; i < n; i++) { const k = keyOf(i); let g = groups.find(x => x.k === k); if (!g) groups.push(g = { k, idx: [], c: cp[i] || [] }); g.idx.push(i); }
+  const byCol = groups.length > 1;
+  const stp = (id, v, mx) => `<div class="stp" style="display:inline-flex;align-items:center;gap:6px"><button type="button" data-q="${id}" data-d="-1">−</button><b id="${id}" data-max="${mx}" style="min-width:24px;text-align:center">${v}</b><button type="button" data-q="${id}" data-d="1">+</button></div>`;
+  const body = `<p style="margin:0 0 8px;font-weight:700">${esc(o.nome)} <small style="font-weight:500;color:#6b7280">· in magazzino ${sc}</small></p>
+    ${byCol ? `<div class="lab" style="margin:4px 0">Quale colore vendi?</div>` + groups.map((g, gi) => `<div class="row" style="justify-content:space-between;padding:6px 0;gap:8px"><span class="dots">${g.c.length ? g.c.map(c => `<span class="dot"><i style="background:${esc(c.h || '#999')}"></i>${esc(c.n)}</span>`).join('') : '<span class="dot x">Colore non indicato</span>'}</span>${stp('svg' + gi, gi === 0 ? 1 : 0, g.idx.length)}</div>`).join('')
+      : `<div class="row" style="justify-content:space-between;padding:6px 0"><span style="font-weight:600">Quantità</span>${stp('svq1', 1, sc)}</div>`}
+    <div class="g2"><div class="f"><label>Prezzo per pezzo €</label><input id="svp" type="number" min="0" step="any" inputmode="decimal" ${OF} value="${o.prezzo || ''}"></div>
+    <div class="f"><label>Data</label><input id="svd" type="date" ${OF} value="${isoD(new Date())}"></div></div>`;
+  openSheet('Vendi', body, { label: 'Salva', init: el => {
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-q]'); if (!b) return; e.preventDefault();
+      const t = $('#' + b.dataset.q, el), mx = +t.dataset.max;
+      let tot = $$('[data-max]', el).reduce((a, x) => a + +x.textContent, 0);
+      const v = +t.textContent + +b.dataset.d;
+      if (v < 0 || v > mx) return; t.textContent = v;
+    });
+  }, save: el => {
+    let idx = [];
+    if (byCol) groups.forEach((g, gi) => { const k = +$('#svg' + gi, el).textContent; idx.push(...g.idx.slice(0, k)); });
+    else { const k = +$('#svq1', el).textContent; for (let i = 0; i < k; i++) idx.push(i); }
+    idx.sort((a, b) => a - b); const q = idx.length;
+    if (q < 1) { toast('Scegli almeno 1 pezzo'); return false; }
+    const prezzo = num($('#svp', el).value), data = $('#svd', el).value || isoD(new Date());
+    const rec = { id: uid(), pid: o.id, nome: o.nome, qty: q, prezzo, costo: Math.round(unitCost(o) * 100) / 100, data };
+    if (useC) { const cols = idx.map(i => keyOf(i)).filter(Boolean); if (cols.length) rec.col = cols; o.cp = cp.filter((_, i) => !idx.includes(i)); }
+    o.scorta = Math.max(0, sc - q); touch('prints', o); ensureQueue(o);
+    S.sales.push(rec); touch('sales', rec); toast('Vendita registrata'); render();
+  } });
+}
 function viewPrint() {
   if (V.pv === 'sales') return viewSales();
   const all = list('prints'), q = V.pq.toLowerCase();
@@ -707,7 +741,7 @@ function printCard(p) {
     ${bo.length ? `<div class="dots" style="margin-bottom:6px">${bo.map(x => `<span class="dot">${x.q}× ${esc(x.o.nome)}</span>`).join('')}</div>
     <div class="meta"><div class="stp">Fatte <b>${p.nf || 0}</b></div><button class="chip sellb" data-a="pn" data-id="${p.id}" data-d="1">＋ Stampa completata</button></div></div>` : `
     <div class="meta"><div class="stp">In magazzino <button data-a="pn" data-id="${p.id}" data-d="-1">−</button><b>${p.scorta || 0}</b><button data-a="pn" data-id="${p.id}" data-d="1">+</button></div>
-      <button class="chip sellb" data-a="sell" data-id="${p.id}">💰 Vendi${soldN(p.id) ? ' · ' + soldN(p.id) : ''}</button>
+      <button class="chip sellb" data-a="sell" data-id="${p.id}">💰 Vendi</button>${soldN(p.id) ? `<span class="small" style="color:#6b7280">vendute ${soldN(p.id)}</span>` : ''}
       ${p.file ? `<a class="lk has small" data-a="pfile" data-id="${p.id}">📎 File 3D</a>` : ''}</div></div>`}`;
 }
 
@@ -1258,7 +1292,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.6</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.7</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
@@ -1449,7 +1483,7 @@ document.addEventListener('click', e => {
     if (act === 'pn') { e.stopPropagation(); stepPrint(id, +a.dataset.d); return; }
     if (act === 'flt') { V.flt = (a.dataset.t && V.flt === a.dataset.k) ? 'all' : a.dataset.k; render(); return; }
     if (act === 'add') { V.tab === 'print' ? (V.pv === 'sales' ? sellSheet() : printSheet()) : V.tab === 'queue' ? queueSheet() : filSheet(); return; }
-    if (act === 'sell') { e.stopPropagation(); sellSheet(list('prints').find(x => x.id === id)); return; }
+    if (act === 'sell') { e.stopPropagation(); quickSell(list('prints').find(x => x.id === id)); return; }
     if (act === 'pv') { V.pv = a.dataset.k; render(); scrollTo(0, 0); return; }
     if (act === 'srm') { const d = new Date(V.r0 + 'T12:00'); const o = new Date(d.getFullYear(), d.getMonth() + +a.dataset.d, 1); [V.r0, V.r1] = [isoD(o), isoD(new Date(o.getFullYear(), o.getMonth() + 1, 0))]; render(); return; }
     if (act === 'srq') { const k = a.dataset.k, y = new Date().getFullYear(); if (k === 'm0') [V.r0, V.r1] = monthRange(0); else if (k === 'y') [V.r0, V.r1] = [y + '-01-01', y + '-12-31']; else [V.r0, V.r1] = ['2000-01-01', '2100-12-31']; render(); return; }
