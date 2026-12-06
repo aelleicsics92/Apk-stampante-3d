@@ -471,7 +471,7 @@ function sellSheet(p) {
     <label class="row" style="font-size:.9rem;font-weight:600"><input id="svs" type="checkbox" ${p && p.scorta > 0 ? 'checked' : ''}> Scala dai pezzi in magazzino</label>`;
   openSheet('Registra vendita', body, { label: 'Salva', init: el => {
     const drawC = () => {
-      const o = pr && list('prints').find(x => x.id === pr.id), n = o ? Math.min(o.scorta || 0, 30) : 0, w = $('#svcw', el);
+      const o = pr && list('prints').find(x => x.id === pr.id), n = o && cpOn(o) ? Math.min(o.scorta || 0, 30) : 0, w = $('#svcw', el);
       w.innerHTML = n && $('#svs', el).checked ? `<div class="lab" style="margin:4px 0">Quale copia hai venduto?</div>` + Array.from({ length: n }, (_, i) => { const x = (o.cp || [])[i] || []; return `<label class="row" style="font-size:.92rem;padding:4px 0"><input type="checkbox" class="svc" data-i="${i}" ${i === 0 ? 'checked' : ''} style="width:20px;height:20px"> <span class="dots">${x.length ? x.map(c => `<span class="dot"><i style="background:${esc(c.h || '#999')}"></i>${esc(c.n)}</span>`).join('') : `<span class="dot x">Copia ${i + 1} (colore non indicato)</span>`}</span></label>`; }).join('') : '';
     };
     el.addEventListener('change', e => {
@@ -537,6 +537,7 @@ function qApply(q, i) { // segna fatto: scala i filamenti assegnati; ritorna i g
   }
   q.pl[i] = 1; touch('queue', q); qCompleted(q); return miss;
 }
+const cpOn = p => !(p.colori || []).some(c => c.fid);
 const CPSEP = /\s+\+\s+|\s*[,;]\s*/;
 const fn0 = t => { const f = list('filaments').find(f => fname(f).toLowerCase() === t.toLowerCase()); return f ? [t] : null; };
 function cpFixAll() {
@@ -572,7 +573,7 @@ function qUndo(q, i) {
 function qCompleted(q) {
   if (!q.pid || q.sc || !q.pl.every(Boolean)) return;
   const o = list('prints').find(x => x.id === q.pid); if (!o) return;
-  o.scorta = (o.scorta || 0) + 1; (o.cp = o.cp || []).push(qCopyColors(q)); touch('prints', o); q.sc = 1; toast(`${o.nome} completato: +1 in magazzino`);
+  o.scorta = (o.scorta || 0) + 1; (o.cp = o.cp || []).push(cpOn(o) ? qCopyColors(q) : []); touch('prints', o); q.sc = 1; toast(`${o.nome} completato: +1 in magazzino`);
 }
 function colorPicker(title, g, cb) {
   const body = `<div class="f"><input id="cpq" type="text" ${OF} autocomplete="off" placeholder="Cerca marca, tipo o colore"></div><div id="cpl"></div><button class="btn ghost" id="cps" style="width:100%;margin-top:8px">Non scalare dal magazzino</button>`;
@@ -675,7 +676,7 @@ function printCard(p) {
       <div class="ti"><div class="name">${esc(p.nome)}</div><div class="small">${p.minuti ? '⏱ ' + fmtT(p.minuti) : ''}${p.minuti && g ? ' · ' : ''}${g ? '⚖ ' + Math.round(g) + ' g' : ''}${(() => { const np = new Set((p.colori || []).map(c => c.piatto).filter(Boolean)).size || (p.piatti || []).length; return np ? ' · 🍽 ' + np + ' piatti' : ''; })()}${!has ? 'ore e grammi da inserire' : ''}</div></div>
       <div class="money">${eur(p.prezzo).replace(',00', '')}<small>${c ? 'costo ' + eur(c.tot) + ' · <span class="' + (m >= 0 ? 'pos' : 'neg') + '">' + (m >= 0 ? '+' : '') + eur(m) + '</span>' : 'prezzo'}</small></div></div>
     <div class="dots">${(p.colori || []).slice(0, 3).map(x => `<span class="dot ${hexOf(x) ? '' : 'x'}"><i style="background:${esc(hexOf(x))}"></i>${esc(x.nome)}</span>`).join('')}${(p.colori || []).length > 3 ? `<span class="dot x">+${p.colori.length - 3}</span>` : ''}</div>
-    ${(p.cp || []).slice(0, p.scorta || 0).some(x => x.length) ? `<div class="dots" style="margin-bottom:6px">${(p.cp || []).slice(0, p.scorta || 0).map((x, i) => x.length ? `<span class="dot"><b style="font-weight:700;color:#6b7280">${i + 1}</b>${x.map(c => `<i style="background:${esc(c.h || '#999')}"></i>${esc(c.n)}`).join(' ')}</span>` : '').join('')}</div>` : ''}
+    ${cpOn(p) && (p.cp || []).slice(0, p.scorta || 0).some(x => x.length) ? `<div class="dots" style="margin-bottom:6px">${(p.cp || []).slice(0, p.scorta || 0).map((x, i) => x.length ? `<span class="dot"><b style="font-weight:700;color:#6b7280">${i + 1}</b>${x.map(c => `<i style="background:${esc(c.h || '#999')}"></i>${esc(c.n)}`).join(' ')}</span>` : '').join('')}</div>` : ''}
     <div class="meta"><div class="stp">In magazzino <button data-a="pn" data-id="${p.id}" data-d="-1">−</button><b>${p.scorta || 0}</b><button data-a="pn" data-id="${p.id}" data-d="1">+</button></div>
       <button class="chip sellb" data-a="sell" data-id="${p.id}">💰 Vendi${soldN(p.id) ? ' · ' + soldN(p.id) : ''}</button>
       ${p.file ? `<a class="lk has small" data-a="pfile" data-id="${p.id}">📎 File 3D</a>` : ''}</div></div>`;
@@ -964,7 +965,7 @@ function printSheet(p, isNew) {
       const showPh = () => { $('#pph', el).innerHTML = photo ? `<img class="photo" src="${photo}" alt=""><button class="btn sm danger" type="button" id="prm" style="margin-bottom:8px">Rimuovi foto</button>` : ''; const r = $('#prm', el); if (r) r.onclick = () => { photo = null; photoChanged = true; showPh(); }; };
       showPh();
       const cpv = (p.cp || []).map(x => (x || []).map(c => c.n).join(' + '));
-      let drawCp = () => { const n = Math.max(0, Math.round(num($('#ps', el).value))); $('#pcp', el).innerHTML = n ? `<div class="lab" style="margin:4px 0">Colore di ogni copia in magazzino</div>` + Array.from({ length: n }, (_, i) => `<div class="f" style="margin-bottom:6px"><input class="inp cpi" type="text" ${OF} autocomplete="off" placeholder="Copia ${i + 1}: colore (es. Giallo)" value="${esc(cpv[i] || '')}"></div>`).join('') : ''; };
+      let drawCp = () => { const n = cpOn({ colori: readRows($('#crows', el)) }) ? Math.max(0, Math.round(num($('#ps', el).value))) : 0; $('#pcp', el).innerHTML = n ? `<div class="lab" style="margin:4px 0">Colore di ogni copia in magazzino</div>` + Array.from({ length: n }, (_, i) => `<div class="f" style="margin-bottom:6px"><input class="inp cpi" type="text" ${OF} autocomplete="off" placeholder="Copia ${i + 1}: colore (es. Giallo)" value="${esc(cpv[i] || '')}"></div>`).join('') : ''; };
       const acCp = () => $$('.cpi', el).forEach(inp => attachAC(inp, q => { const seg = q.split(CPSEP).pop().toLowerCase(); return list('filaments').filter(f => !seg || fname(f).toLowerCase().includes(seg)).sort((a, b) => (tot(b) > 0) - (tot(a) > 0) || fname(a).localeCompare(fname(b))).slice(0, 12).map(f => ({ label: fname(f), sub: tot(f) + ' bob.' })); }, it => { const parts = inp.value.split(/(\s+\+\s+|\s*[,;]\s*)/); parts[parts.length - 1] = it.label; inp.value = parts.join(''); }));
       const drawCp0 = drawCp; drawCp = () => { drawCp0(); acCp(); };
       drawCp(); $('#ps', el).addEventListener('input', () => { $$('.cpi', el).forEach((x, i) => cpv[i] = x.value); drawCp(); });
@@ -1219,7 +1220,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.2</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.3</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
