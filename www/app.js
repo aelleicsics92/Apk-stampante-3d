@@ -259,7 +259,6 @@ function consume(f, g) { // scarico automatico: prima le bobine usate, poi apre 
     const k = Math.min(f.nuove, Math.ceil((g - open0) / w)); f.nuove -= k;
     f.usate = f.residuo - f.nuove * w > 0.5 ? 1 : 0;
   }
-  if (tot(f) <= 0) f.riordina = 1;
 }
 
 /* ---------- UI helpers ---------- */
@@ -432,7 +431,7 @@ function filCard(f) {
   return `<div class="card" data-id="${f.id}" data-c="f">
     <div class="crow1"><div class="sw" style="background:${esc(f.hex || '#ccc')}"></div>
       <div class="ti"><div class="small">${f.brand ? `<a class="lk has" data-a="brand" data-id="${f.id}">${esc(f.brand)}</a>` : '<a class="lk" data-a="edit" data-id="' + f.id + '">marca?</a>'} ${typeBadge(f)}
-        ${isOut ? '<span class="badge b-red">Esaurito</span>' : ''}${needRe(f) && !isOut ? '<span class="badge b-amb">Riordina</span>' : ''}${isLow ? '<span class="badge b-amb">Basso</span>' : ''}${STATI[f.stato] ? `<span class="badge b-gy">${STATI[f.stato]}</span>` : ''}</div>
+        ${isOut ? '<span class="badge b-red">Esaurito</span>' : ''}${needRe(f) && !isOut ? `<span class="badge b-amb">Riordina · ${esc(reWhy(f))}</span>` : ''}${isLow ? '<span class="badge b-amb">Basso</span>' : ''}${STATI[f.stato] ? `<span class="badge b-gy">${STATI[f.stato]}</span>` : ''}</div>
         <div class="name"><a class="lk ${f.url ? 'has' : ''}" data-a="link" data-id="${f.id}" title="${f.url ? 'Apri link prodotto' : 'Cerca sul sito'}">${esc(f.color)} ${f.url ? '↗' : '🔍'}</a></div></div>
       <div class="money">${f.costo > 0 ? eur(f.costo) : '<span class="small">costo?</span>'}<small>bobina${f.pagg && f.auto !== 0 ? ' · dal sito' : ''}</small></div></div>
     <div class="bar ${isLow || isOut ? 'low' : ''}"><i style="width:${pct}%"></i></div>
@@ -786,7 +785,7 @@ function residSheet(f) {
     <div class="f"><label>Grammi residui</label><input id="rg" type="number" min="0" step="any" inputmode="decimal" ${OF} value="${Math.round(f.residuo)}"></div>
     <div class="chips wrap">${[0, 100, 250, 500, 750, 1000].map(g => `<button type="button" class="chip" data-g="${g}">${g} g</button>`).join('')}</div>`, {
     init: el => { el.addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) { $('#rg', el).value = b.dataset.g; } }); },
-    save: el => { f.residuo = Math.max(0, num($('#rg', el).value)); if (tot(f) <= 0) f.riordina = 1; touch('filaments', f); render(); },
+    save: el => { f.residuo = Math.max(0, num($('#rg', el).value)); touch('filaments', f); render(); },
   });
 }
 function filSheet(f, pre) {
@@ -853,11 +852,12 @@ function filSheet(f, pre) {
     save: el => {
       const color = $('#fc', el).value.trim(); if (!color) { $('#fc', el).focus(); toast('Inserisci il colore'); return false; }
       const nu = $('#fu', el).value.trim(); if (nu !== f.url) f.urlAuto = 0;
+      const nuPrima = f.nuove || 0, nuDopo = Math.max(0, Math.round(num($('#fn', el).value)));
       Object.assign(f, {
         brand: $('#fb', el).value.trim(), type: $('#ft', el).value.trim(), color, hex: $('#fh', el).value, url: nu,
         nuove: Math.max(0, Math.round(num($('#fn', el).value))), usate: Math.max(0, Math.round(num($('#fus', el).value))),
         peso: num($('#fp', el).value) || 1000, residuo: Math.max(0, num($('#fr', el).value)), costo: num($('#fk', el).value),
-        note: $('#fno', el).value.trim(), riordina: $('#fri', el).checked ? 1 : 0, ignora: $('#fig', el).checked ? 1 : 0, stato, barcode: $('#fbc', el).value.trim(), auto: $('#fau', el).checked ? 1 : 0,
+        note: $('#fno', el).value.trim(), riordina: $('#fri', el).checked && !(nuDopo > nuPrima && f.riordina) ? 1 : 0, ignora: $('#fig', el).checked ? 1 : 0, stato, barcode: $('#fbc', el).value.trim(), auto: $('#fau', el).checked ? 1 : 0,
       });
       if (isNew) S.filaments.push(f); touch('filaments', f); render();
       if (isSunlu(f) && f.auto !== 0 && !f.url) refreshPrices(true);
@@ -1219,7 +1219,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.1</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.2</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
@@ -1371,7 +1371,7 @@ setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 30
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
 
 /* ---------- eventi globali ---------- */
-function stepFil(id, k, d) { const f = fil(id); f[k] = Math.max(0, (f[k] || 0) + d); if (k === 'nuove') f.residuo = Math.max(0, f.residuo + d * f.peso); touch('filaments', f); render(); }
+function stepFil(id, k, d) { const f = fil(id); if (k === 'nuove' && d > 0) f.riordina = 0; f[k] = Math.max(0, (f[k] || 0) + d); if (k === 'nuove') f.residuo = Math.max(0, f.residuo + d * f.peso); touch('filaments', f); render(); }
 function stepPrint(id, d) {
   const p = list('prints').find(x => x.id === id), prev = []; let used = 0;
   if (d > 0) for (const c of p.colori || []) { const f = fil(c.fid); if (f && num(c.g) > 0) { prev.push(JSON.stringify(f)); used += num(c.g); consume(f, num(c.g)); touch('filaments', f); } }
@@ -1448,6 +1448,7 @@ document.addEventListener('input', e => {
 if (!S.meta.mig3) { S.meta.mig3 = 1; list('prints').forEach(ensureQueue); save(); }
 if (!S.meta.mig5) { S.meta.mig5 = 1; S.queue.filter(q => !q.d && q.id.startsWith('auto_') && !q.pl.some(Boolean)).forEach(q => { const p = list('prints').find(x => x.id === q.pid); if (p) { q.d = 1; ensureQueue(p); } }); save(); }
 cpFixAll(); save();
+if (!S.meta.mig8) { S.meta.mig8 = 1; S.filaments.forEach(f => { if (f.riordina && (f.nuove || 0) > 0) { f.riordina = 0; touch('filaments', f); } }); save(); }
 if (!S.meta.mig7) { S.meta.mig7 = 1; list('prints').forEach(p => { if (!p.cp) return; let ch = 0; p.cp = p.cp.map(cp => { const out = []; for (let i = 0; i < cp.length; i++) { const e = cp[i], f = list('filaments').find(f => fname(f).toLowerCase().startsWith(e.n.toLowerCase() + '+ ')); if (f) { ch = 1; const rest = fname(f).slice(e.n.length + 2).toLowerCase(); if (cp[i + 1] && cp[i + 1].n.toLowerCase() === rest) i++; if (!out.some(o => o.n === fname(f))) out.push({ n: fname(f), h: f.hex || '' }); } else out.push(e); } return out; }); if (ch) touch('prints', p); }); save(); }
 if (!S.meta.mig6) { S.meta.mig6 = 1; S.queue.filter(q => !q.d && q.pl.length && q.pl.every(Boolean)).forEach(q => { q.d = 1; touch("queue", q); }); save(); }
 if (!S.meta.mig4) { S.meta.mig4 = 1; S.queue.filter(q => !q.d && q.id.startsWith('auto_') && !q.pl.some(Boolean)).forEach(q => { const p = list('prints').find(x => x.id === q.pid); if (p) { q.d = 1; ensureQueue(p); } }); save(); }
