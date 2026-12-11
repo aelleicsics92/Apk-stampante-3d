@@ -591,6 +591,8 @@ function unproduce(p, rec) {
   (rec || []).forEach(r => { const o = list('prints').find(x => x.id === r.pid); if (!o) return; o.scorta = Math.max(0, (o.scorta || 0) - r.q); (o.cp = o.cp || []).length = Math.min(o.cp.length, Math.max(0, o.scorta)); o.cN = r.b.n; o.cMed = r.b.m; touch('prints', o); });
   p.nf = Math.max(0, (p.nf || 0) - 1); touch('prints', p);
 }
+const missOut = p => (p.out || []).filter(x => x.q > 0 && x.pid !== p.id && !list('prints').find(y => y.id === x.pid));
+const missMsg = p => missOut(p).length ? ' · ⚠ ' + missOut(p).length + ' articolo/i collegato/i eliminato/i, non caricato/i: ricollega' : '';
 const isTargetOf = p => list('prints').filter(b => !b.d && (b.out || []).some(x => x.pid === p.id));
 const CPSEP = /\s+\+\s+|\s*[,;]\s*/;
 const fn0 = t => { const f = list('filaments').find(f => fname(f).toLowerCase() === t.toLowerCase()); return f ? [t] : null; };
@@ -628,7 +630,7 @@ function qUndo(q, i) {
 function qCompleted(q) {
   if (!q.pid || q.sc || !q.pl.every(Boolean)) return;
   const o = list('prints').find(x => x.id === q.pid); if (!o) return;
-  if (outList(o).length) { q.so = produce(o); q.sc = 1; toast(`${o.nome} completato: ` + outList(o).map(x => x.q + '× ' + x.o.nome).join(', ')); return; }
+  if (outList(o).length) { q.so = produce(o); q.sc = 1; toast(`${o.nome} completato: ` + outList(o).map(x => x.q + '× ' + x.o.nome).join(', ') + missMsg(o)); return; }
   o.scorta = (o.scorta || 0) + 1; (o.cp = o.cp || []).push(cpOn(o) ? qCopyColors(q) : []); touch('prints', o); q.sc = 1; toast(`${o.nome} completato: +1 in magazzino`);
 }
 function colorPicker(title, g, cb) {
@@ -1026,7 +1028,7 @@ function printSheet(p, isNew) {
         colori: readRows($('#crows', el)).filter(r => r.name || num(r.g) > 0 || r.mm > 0).map(r => ({ fid: r.fid, nome: r.name, g: num(r.g), m: r.mm || 0, piatto: r.pt || '' })) };
       closeSheet(); setTimeout(() => { printSheet(d, true); const n = $('#pn'); if (n) { n.focus(); n.select(); } toast('Copia pronta: modifica e salva'); }, 80);
     },
-    del: isNew ? null : () => { p.d = 1; touch('prints', p); delete PHOTOS[p.id]; jset(PH, PHOTOS); render(); toast('Stampa eliminata'); },
+    del: isNew ? null : () => { p.d = 1; touch('prints', p); const bt = isTargetOf(p); bt.forEach(b => { b.out = b.out.filter(x => x.pid !== p.id); touch('prints', b); }); if (bt.length) setTimeout(() => toast('Scollegata da: ' + bt.map(b => b.nome).join(', ')), 1800); delete PHOTOS[p.id]; jset(PH, PHOTOS); render(); toast('Stampa eliminata'); },
     init: el => {
       const showPh = () => { $('#pph', el).innerHTML = photo ? `<img class="photo" src="${photo}" alt=""><button class="btn sm danger" type="button" id="prm" style="margin-bottom:8px">Rimuovi foto</button>` : ''; const r = $('#prm', el); if (r) r.onclick = () => { photo = null; photoChanged = true; showPh(); }; };
       showPh();
@@ -1292,7 +1294,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.8</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.9</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
@@ -1451,7 +1453,7 @@ function stepPrint(id, d) {
     if (d < 0) return;
     for (const c of p.colori || []) { const f = fil(c.fid); if (f && num(c.g) > 0) { prev.push(JSON.stringify(f)); used += num(c.g); consume(f, num(c.g)); touch('filaments', f); } }
     const rec = produce(p); ensureQueue(p); render();
-    toast('Stampa completata: ' + outList(p).map(x => x.q + '× ' + x.o.nome).join(', ') + (used ? ` · scalati ${Math.round(used)} g` : ''), () => { unproduce(p, rec); prev.forEach(j => { const o = JSON.parse(j), f = fil(o.id); Object.assign(f, o); touch('filaments', f); }); ensureQueue(p); render(); });
+    toast('Stampa completata: ' + outList(p).map(x => x.q + '× ' + x.o.nome).join(', ') + missMsg(p) + (used ? ` · scalati ${Math.round(used)} g` : ''), () => { unproduce(p, rec); prev.forEach(j => { const o = JSON.parse(j), f = fil(o.id); Object.assign(f, o); touch('filaments', f); }); ensureQueue(p); render(); });
     return;
   }
   if (d > 0) for (const c of p.colori || []) { const f = fil(c.fid); if (f && num(c.g) > 0) { prev.push(JSON.stringify(f)); used += num(c.g); consume(f, num(c.g)); touch('filaments', f); } }
