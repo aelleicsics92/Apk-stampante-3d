@@ -199,3 +199,8 @@ img,video,canvas{max-width:100%}
 .card,.qi{grid-template-columns:minmax(0,1fr)}
 .dot{flex-wrap:wrap;white-space:normal;max-width:100%}
 .sbtns{gap:6px}.sbtns .btn{padding-left:12px;padding-right:12px;font-size:.88rem}
+
+/* da riordinare (long press) */
+.card[data-c="f"]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.card.mk{background:#f5f3ff;box-shadow:0 0 0 2.5px #7c3aed,0 4px 14px rgba(124,58,237,.18)}
+.badge.b-mk{background:#7c3aed;color:#fff;font-weight:700}

@@ -58,6 +58,7 @@ const fname = f => [f.brand, f.type, f.color].filter(Boolean).join(' ');
 const tot = f => (f.nuove || 0) + (f.usate || 0);
 const gTot = f => (f.nuove || 0) * (f.peso || 1000) + (f.residuo || 0);
 function reWhy(f) {
+  if (f.mk) return 'Segnato';
   if (f.ignora) return '';
   const st = S.settings;
   if (tot(f) <= 0) return '0 bobine';
@@ -428,10 +429,10 @@ function viewMag() {
 function filCard(f) {
   const t = tot(f), isOut = t <= 0, isLow = !isOut && (f.residuo < S.settings.soglia || needRe(f));
   const pct = t > 0 ? Math.min(100, Math.round(100 * f.residuo / (t * (f.peso || 1000)))) : 0;
-  return `<div class="card" data-id="${f.id}" data-c="f">
+  return `<div class="card${f.mk ? ' mk' : ''}" data-id="${f.id}" data-c="f">
     <div class="crow1"><div class="sw" style="background:${esc(f.hex || '#ccc')}"></div>
       <div class="ti"><div class="small">${f.brand ? `<a class="lk has" data-a="brand" data-id="${f.id}">${esc(f.brand)}</a>` : '<a class="lk" data-a="edit" data-id="' + f.id + '">marca?</a>'} ${typeBadge(f)}
-        ${isOut ? '<span class="badge b-red">Esaurito</span>' : ''}${needRe(f) && !isOut ? `<span class="badge b-amb">Riordina · ${esc(reWhy(f))}</span>` : ''}${isLow ? '<span class="badge b-amb">Basso</span>' : ''}${STATI[f.stato] ? `<span class="badge b-gy">${STATI[f.stato]}</span>` : ''}</div>
+        ${f.mk ? '<span class="badge b-mk">✓ Da riordinare</span>' : ''}${isOut ? '<span class="badge b-red">Esaurito</span>' : ''}${needRe(f) && !isOut && !f.mk ? `<span class="badge b-amb">Riordina · ${esc(reWhy(f))}</span>` : ''}${isLow ? '<span class="badge b-amb">Basso</span>' : ''}${STATI[f.stato] ? `<span class="badge b-gy">${STATI[f.stato]}</span>` : ''}</div>
         <div class="name"><a class="lk ${f.url ? 'has' : ''}" data-a="link" data-id="${f.id}" title="${f.url ? 'Apri link prodotto' : 'Cerca sul sito'}">${esc(f.color)} ${f.url ? '↗' : '🔍'}</a></div></div>
       <div class="money">${f.costo > 0 ? eur(f.costo) : '<span class="small">costo?</span>'}<small>bobina${f.pagg && f.auto !== 0 ? ' · dal sito' : ''}</small></div></div>
     <div class="bar ${isLow || isOut ? 'low' : ''}"><i style="width:${pct}%"></i></div>
@@ -1294,7 +1295,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.0</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.1</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
@@ -1446,7 +1447,7 @@ setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 30
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
 
 /* ---------- eventi globali ---------- */
-function stepFil(id, k, d) { const f = fil(id); if (k === 'nuove' && d > 0) f.riordina = 0; f[k] = Math.max(0, (f[k] || 0) + d); if (k === 'nuove') f.residuo = Math.max(0, f.residuo + d * f.peso); touch('filaments', f); render(); }
+function stepFil(id, k, d) { const f = fil(id); if (k === 'nuove' && d > 0) { f.riordina = 0; f.mk = 0; } f[k] = Math.max(0, (f[k] || 0) + d); if (k === 'nuove') f.residuo = Math.max(0, f.residuo + d * f.peso); touch('filaments', f); render(); }
 function stepPrint(id, d) {
   const p = list('prints').find(x => x.id === id), prev = []; let used = 0;
   if (outList(p).length) {
@@ -1548,6 +1549,24 @@ document.addEventListener('focusin', e => {
     if (r.top < 60 || r.bottom > vh - 20) t.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   } catch (x) { } }, 320);
 });
+/* long press su card filamento: segna/rimuovi "da riordinare" */
+let LPT = null, LPX = 0, LPY = 0, NOCLK = 0;
+const lpStop = () => { clearTimeout(LPT); LPT = null; };
+document.addEventListener('pointerdown', e => {
+  lpStop(); if (e.pointerType === 'mouse' && e.button) return;
+  const c = e.target.closest && e.target.closest('.card[data-c="f"]'); if (!c || e.target.closest('button,a,input,select,textarea,label')) return;
+  LPX = e.clientX; LPY = e.clientY;
+  LPT = setTimeout(() => {
+    LPT = null; const f = fil(c.dataset.id); if (!f) return;
+    f.mk = f.mk ? 0 : 1; touch('filaments', f); NOCLK = Date.now() + 700;
+    try { navigator.vibrate && navigator.vibrate(f.mk ? 40 : [20, 40, 20]); } catch (x) { }
+    render(); toast(f.mk ? '✓ Da riordinare: ' + fname(f) : 'Segno rimosso: ' + fname(f));
+  }, 550);
+}, true);
+document.addEventListener('pointermove', e => { if (LPT && Math.hypot(e.clientX - LPX, e.clientY - LPY) > 10) lpStop(); }, true);
+['pointerup', 'pointercancel', 'scroll', 'dragstart'].forEach(t => document.addEventListener(t, lpStop, true));
+document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('.card[data-c="f"]')) e.preventDefault(); }, true);
+document.addEventListener('click', e => { if (Date.now() < NOCLK) { e.stopPropagation(); e.preventDefault(); } }, true);
 let wasF = null;
 document.addEventListener('pointerdown', e => { wasF = e.target === document.activeElement ? e.target : null; }, true);
 document.addEventListener('click', e => {
