@@ -575,14 +575,14 @@ const cpOn = p => !(p.colori || []).some(c => c.fid);
 /* ---------- progetti batch: producono altri articoli ---------- */
 const outList = p => (p.out || []).filter(x => x.q > 0 && x.pid !== p.id).map(x => ({ o: list('prints').find(y => y.id === x.pid), q: x.q })).filter(x => x.o);
 const unitCost = p => (p.cN > 0 ? p.cMed : ((printGrams(p) > 0 || p.minuti > 0) ? printCalc(p).tot : 0));
-function produce(p) { // carica a magazzino gli articoli collegati; ritorna il record per l'annullo
+function produce(p, cols) { // carica a magazzino gli articoli collegati; ritorna il record per l'annullo
   const L = outList(p), rec = [];
   const total = (printGrams(p) > 0 || p.minuti > 0) ? printCalc(p).tot : 0, byG = L.every(x => printGrams(x.o) > 0);
   const W = L.reduce((a, x) => a + x.q * (byG ? printGrams(x.o) : 1), 0) || 1;
   L.forEach(({ o, q }) => {
     const unit = total * (q * (byG ? printGrams(o) : 1) / W) / q, b = { s: o.scorta || 0, n: o.cN || 0, m: o.cMed || 0, c: (o.cp || []).length };
     o.cMed = ((o.cMed || 0) * (o.cN || 0) + unit * q) / ((o.cN || 0) + q); o.cN = (o.cN || 0) + q;
-    o.scorta = (o.scorta || 0) + q; o.cp = o.cp || []; for (let i = 0; i < q; i++) o.cp.push([]);
+    o.scorta = (o.scorta || 0) + q; o.cp = o.cp || []; while (o.cp.length < o.scorta - q) o.cp.push([]); for (let i = 0; i < q; i++) o.cp.push(cols && cols.length && cpOn(o) ? cols.map(c => ({ ...c })) : []);
     touch('prints', o); rec.push({ pid: o.id, q, b });
   });
   p.nf = (p.nf || 0) + 1; touch('prints', p); return rec;
@@ -630,7 +630,7 @@ function qUndo(q, i) {
 function qCompleted(q) {
   if (!q.pid || q.sc || !q.pl.every(Boolean)) return;
   const o = list('prints').find(x => x.id === q.pid); if (!o) return;
-  if (outList(o).length) { q.so = produce(o); q.sc = 1; toast(`${o.nome} completato: ` + outList(o).map(x => x.q + '× ' + x.o.nome).join(', ') + missMsg(o)); return; }
+  if (outList(o).length) { q.so = produce(o, qCopyColors(q)); q.sc = 1; toast(`${o.nome} completato: ` + outList(o).map(x => x.q + '× ' + x.o.nome).join(', ') + missMsg(o)); return; }
   o.scorta = (o.scorta || 0) + 1; (o.cp = o.cp || []).push(cpOn(o) ? qCopyColors(q) : []); touch('prints', o); q.sc = 1; toast(`${o.nome} completato: +1 in magazzino`);
 }
 function colorPicker(title, g, cb) {
@@ -1294,7 +1294,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v5.9</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.0</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
