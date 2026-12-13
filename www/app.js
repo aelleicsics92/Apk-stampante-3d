@@ -1034,7 +1034,7 @@ function printSheet(p, isNew) {
     <div class="f"><label>Nome oggetto</label><input id="pn" type="text" ${OF} value="${esc(p.nome)}" placeholder="es. Snoopy"></div>
     <div class="g2"><div class="f"><label>Prezzo vendita €</label><input id="pp" type="number" min="0" step="any" inputmode="decimal" ${OF} value="${p.prezzo || ''}"></div>
     <div class="f"><label>Pezzi in magazzino</label><input id="ps" type="number" min="0" step="1" inputmode="numeric" ${OF} value="${p.scorta || 0}"></div></div>
-    <div class="f"><label>Venduti in totale (aumenta per aggiungere vendite passate: entrano in incassi e margini)</label><input id="pvn" type="number" min="0" step="1" inputmode="numeric" ${OF} value="${soldT(p)}"></div>
+    <div class="f"><label>Venduti in totale (aumenta/diminuisci: aggiunge o toglie vendite, incassi e margini compresi)</label><input id="pvn" type="number" min="0" step="1" inputmode="numeric" ${OF} value="${soldT(p)}"></div>
     <div id="pcp"></div>
     <div class="lab" style="margin:8px 0 4px">Pezzi prodotti da questo progetto (solo se è un batch)</div><div id="orows">${(p.out || []).map(x => outRow(x)).join('')}</div>
     <button class="btn sm" type="button" id="oadd" style="margin-bottom:10px">+ Articolo prodotto</button>
@@ -1121,7 +1121,11 @@ function printSheet(p, isNew) {
       if (!S.prints.includes(p)) S.prints.push(p);
       { const diff = Math.round(num($('#pvn', el).value)) - soldN(p.id);
         if (diff > 0) { const r = { id: uid(), pid: p.id, nome: p.nome, qty: diff, prezzo: p.prezzo || 0, costo: Math.round(unitCost(p) * 100) / 100, data: isoD(new Date()), adj: 1 }; S.sales.push(r); touch('sales', r); setTimeout(() => toast('Aggiunte ' + diff + ' vendite (modificabili con ✎ in Vendite)'), 600); }
-        else if (diff < 0) setTimeout(() => toast('Per ridurre i venduti elimina le vendite dall\'elenco Vendite'), 600); }
+        else if (diff < 0) {
+          let rem = -diff; const snap = [], L = list('sales').filter(x => x.pid === p.id).sort((x, y) => (y.data || '').localeCompare(x.data || '') || y.id.localeCompare(x.id));
+          for (const x of L) { if (rem <= 0) break; const q = x.qty || 1; snap.push([x, x.qty, x.d || 0]); if (q <= rem) { x.d = 1; rem -= q; } else { x.qty = q - rem; rem = 0; } touch('sales', x); }
+          setTimeout(() => toast('Tolte ' + (-diff - rem) + ' vendite', () => { snap.forEach(([x, q, d]) => { x.qty = q; x.d = d; touch('sales', x); }); render(); }), 600);
+        } }
       touch('prints', p); ensureQueue(p); render();
     },
   });
@@ -1325,7 +1329,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.5</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.6</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
