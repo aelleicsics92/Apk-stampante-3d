@@ -754,7 +754,7 @@ function ensureQ1(p) {
   Object.assign(q, { d: 0, cn: [], sc: 0, nome: p.nome, pl: pls.map(() => 0), pn: pls.map(x => x.name), pc: pls.map(x => x.colors) });
   touch('queue', q);
 }
-const soldT = p => soldN(p.id) + (p.vx || 0);
+const soldT = p => soldN(p.id);
 const soldN = id => list('sales').filter(x => x.pid === id).reduce((a, x) => a + (x.qty || 1), 0);
 function printCard(p) {
   const g = printGrams(p), has = g > 0 || p.minuti > 0, c = has ? printCalc(p) : null, uc = unitCost(p), bo = outList(p), m = (c || p.cN > 0) ? p.prezzo - uc : null;
@@ -1034,7 +1034,7 @@ function printSheet(p, isNew) {
     <div class="f"><label>Nome oggetto</label><input id="pn" type="text" ${OF} value="${esc(p.nome)}" placeholder="es. Snoopy"></div>
     <div class="g2"><div class="f"><label>Prezzo vendita €</label><input id="pp" type="number" min="0" step="any" inputmode="decimal" ${OF} value="${p.prezzo || ''}"></div>
     <div class="f"><label>Pezzi in magazzino</label><input id="ps" type="number" min="0" step="1" inputmode="numeric" ${OF} value="${p.scorta || 0}"></div></div>
-    <div class="f"><label>Venduti in totale (modificabile: aggiungi vendite passate o fuori Spoolio)</label><input id="pvn" type="number" min="0" step="1" inputmode="numeric" ${OF} value="${soldT(p)}"></div>
+    <div class="f"><label>Venduti in totale (aumenta per aggiungere vendite passate: entrano in incassi e margini)</label><input id="pvn" type="number" min="0" step="1" inputmode="numeric" ${OF} value="${soldT(p)}"></div>
     <div id="pcp"></div>
     <div class="lab" style="margin:8px 0 4px">Pezzi prodotti da questo progetto (solo se è un batch)</div><div id="orows">${(p.out || []).map(x => outRow(x)).join('')}</div>
     <button class="btn sm" type="button" id="oadd" style="margin-bottom:10px">+ Articolo prodotto</button>
@@ -1106,7 +1106,7 @@ function printSheet(p, isNew) {
     save: el => {
       const nome = $('#pn', el).value.trim(); if (!nome) { $('#pn', el).focus(); toast('Inserisci il nome'); return false; }
       Object.assign(p, {
-        nome, prezzo: num($('#pp', el).value), scorta: Math.max(0, Math.round(num($('#ps', el).value))), vx: Math.round(num($('#pvn', el).value)) - soldN(p.id),
+        nome, prezzo: num($('#pp', el).value), scorta: Math.max(0, Math.round(num($('#ps', el).value))),
         minuti: Math.round(num($('#ph', el).value) * 60 + num($('#pm', el).value)), note: $('#pno', el).value.trim(), pid,
         extra: num($('#pex', el).value), lav: num($('#plv', el).value), file: $('#pfl', el).value.trim(),
         colori: readRows($('#crows', el)).filter(r => r.name || num(r.g) > 0 || r.mm > 0).map(r => ({ fid: r.fid, nome: r.name || (fil(r.fid) ? fname(fil(r.fid)) : ''), g: num(r.g), m: r.mm || 0, piatto: r.pt || '' })),
@@ -1119,6 +1119,9 @@ function printSheet(p, isNew) {
       p.out = $$('.orow', el).map(r => { const inp = $('.onm', r), nm = inp.value.trim().toLowerCase(), t = (inp.dataset.pid && list('prints').find(x => x.id === inp.dataset.pid)) || list('prints').find(x => x.nome.toLowerCase() === nm); return t && t.id !== p.id ? { pid: t.id, q: Math.max(1, Math.round(num($('.oq', r).value) || 1)) } : null; }).filter(Boolean);
       { const old = p.cp || []; p.cp = $$('.cpi', el).map((x, i) => { const t = x.value.trim(); if (!t) return []; const prev = old[i] || []; return (fn0(t) || t.split(CPSEP)).filter(Boolean).map(n => { const o = prev.find(c => c.n === n); if (o) return o; const L = n.toLowerCase(), fs = list('filaments'), f = fs.find(f => fname(f).toLowerCase() === L) || (fs.filter(f => (f.color || '').toLowerCase() === L).length === 1 ? fs.find(f => (f.color || '').toLowerCase() === L) : null); return f ? { n: fname(f), h: f.hex || '' } : { n, h: '' }; }); }); }
       if (!S.prints.includes(p)) S.prints.push(p);
+      { const diff = Math.round(num($('#pvn', el).value)) - soldN(p.id);
+        if (diff > 0) { const r = { id: uid(), pid: p.id, nome: p.nome, qty: diff, prezzo: p.prezzo || 0, costo: Math.round(unitCost(p) * 100) / 100, data: isoD(new Date()), adj: 1 }; S.sales.push(r); touch('sales', r); setTimeout(() => toast('Aggiunte ' + diff + ' vendite (modificabili con ✎ in Vendite)'), 600); }
+        else if (diff < 0) setTimeout(() => toast('Per ridurre i venduti elimina le vendite dall\'elenco Vendite'), 600); }
       touch('prints', p); ensureQueue(p); render();
     },
   });
@@ -1322,7 +1325,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.4</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.5</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
@@ -1560,6 +1563,7 @@ document.addEventListener('input', e => {
 if (!S.meta.mig3) { S.meta.mig3 = 1; list('prints').forEach(ensureQueue); save(); }
 if (!S.meta.mig5) { S.meta.mig5 = 1; S.queue.filter(q => !q.d && q.id.startsWith('auto_') && !q.pl.some(Boolean)).forEach(q => { const p = list('prints').find(x => x.id === q.pid); if (p) { q.d = 1; ensureQueue(p); } }); save(); }
 cpFixAll(); save();
+if (!S.meta.mig9) { S.meta.mig9 = 1; S.prints.forEach(p => { if (p.vx > 0 && !p.d) { const r = { id: uid(), pid: p.id, nome: p.nome, qty: p.vx, prezzo: p.prezzo || 0, costo: Math.round(unitCost(p) * 100) / 100, data: isoD(new Date()), adj: 1 }; S.sales.push(r); touch('sales', r); } if (p.vx) { p.vx = 0; touch('prints', p); } }); save(); }
 if (!S.meta.mig8) { S.meta.mig8 = 1; S.filaments.forEach(f => { if (f.riordina && (f.nuove || 0) > 0) { f.riordina = 0; touch('filaments', f); } }); save(); }
 if (!S.meta.mig7) { S.meta.mig7 = 1; list('prints').forEach(p => { if (!p.cp) return; let ch = 0; p.cp = p.cp.map(cp => { const out = []; for (let i = 0; i < cp.length; i++) { const e = cp[i], f = list('filaments').find(f => fname(f).toLowerCase().startsWith(e.n.toLowerCase() + '+ ')); if (f) { ch = 1; const rest = fname(f).slice(e.n.length + 2).toLowerCase(); if (cp[i + 1] && cp[i + 1].n.toLowerCase() === rest) i++; if (!out.some(o => o.n === fname(f))) out.push({ n: fname(f), h: f.hex || '' }); } else out.push(e); } return out; }); if (ch) touch('prints', p); }); save(); }
 if (!S.meta.mig6) { S.meta.mig6 = 1; S.queue.filter(q => !q.d && q.pl.length && q.pl.every(Boolean)).forEach(q => { q.d = 1; touch("queue", q); }); save(); }
