@@ -56,7 +56,8 @@ function touch(coll, rec) {
 /* ---------- logica filamenti / costi ---------- */
 const fname = f => [f.brand, f.type, f.color].filter(Boolean).join(' ');
 const tot = f => (f.nuove || 0) + (f.usate || 0);
-const gTot = f => (f.nuove || 0) * (f.peso || 1000) + (f.residuo || 0);
+const gTot = f => f.residuo || 0; // il residuo include già le bobine nuove
+const fgr = f => { const g = Math.round(gTot(f)); return g >= 1000 ? (g / 1000).toFixed(2).replace('.', ',') + ' kg' : g + ' g'; };
 function reWhy(f) {
   if (f.mk) return 'Segnato';
   if (f.ignora) return '';
@@ -147,25 +148,31 @@ async function productPrice(f, url) {
 async function cartSheet() {
   const fs = list('filaments').filter(f => needRe(f) && /^https?:\/\/[^/]+\/(?:[a-z-]+\/)?products\//i.test(f.url || ''));
   if (!fs.length) { toast('Nessuna bobina da riordinare con link prodotto'); return; }
-  toast('Preparo il carrello…'); const it = [];
-  for (const f of fs) {
+  toast('Preparo il carrello…');
+  const PU = /^https?:\/\/[^/]+\/(?:[a-z-]+\/)?products\//i;
+  const extraFs = list('filaments').filter(f => !needRe(f) && !f.ignora && PU.test(f.url || '') && tot(f) > 0).sort((a, b) => gTot(a) - gTot(b) || (b.fin || 0) - (a.fin || 0)).slice(0, 8);
+  const mk1 = async (f, extra) => {
     try {
-      const pv = await productPrice(f, f.url); if (!pv) continue;
+      const pv = await productPrice(f, f.url); if (!pv) return null;
       const rate = await eurRate(pv.origin), pr = rate ? Math.round(pv.price * rate * 100) / 100 : (f.costo || 0);
-      it.push({ f, h: (f.url.match(/products\/([^/?#]+)/) || [])[1] || '', o: pv.origin, id: pv.id, v: pv.variant, pr, q: 1, on: true, moq: pv.moq, why: reWhy(f) });
-    } catch (e) { console.warn(e); }
-  }
+      return { f, h: (f.url.match(/products\/([^/?#]+)/) || [])[1] || '', o: pv.origin, id: pv.id, v: pv.variant, pr, q: 1, on: !extra, extra, moq: pv.moq, why: extra ? '' : reWhy(f) };
+    } catch (e) { console.warn(e); return null; }
+  };
+  const main = (await Promise.all(fs.map(f => mk1(f, false)))).filter(Boolean).sort((a, b) => gTot(a.f) - gTot(b.f));
+  const ext = (await Promise.all(extraFs.map(f => mk1(f, true)))).filter(Boolean);
+  const it = [...main, ...ext], nMain = main.length;
   if (!it.length) { toast('Impossibile leggere gli store'); return; }
   const eur = n => n.toFixed(2).replace('.', ',') + ' €';
-  const row = (x, i) => `<div class="crow ${x.on ? '' : 'off'}" data-i="${i}" style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #f1f5f9">
+  const row = (x, i) => `<div class="crow ${x.on ? '' : 'off'}" data-i="${i}" style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #f1f5f9;min-width:0">
     <input type="checkbox" class="cc" ${x.on ? 'checked' : ''} style="width:20px;height:20px;flex:none">
     <span style="width:14px;height:14px;border-radius:50%;background:${esc(x.f.hex || '#999')};border:1px solid #0002;flex:none"></span>
     <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:.9rem">${esc(fname(x.f))}</div>
+      <div style="font-size:.76rem;color:#111827;margin-top:1px">Nuove&nbsp;<b>${x.f.nuove || 0}</b> · Usate&nbsp;<b>${x.f.usate || 0}</b> · ≈&nbsp;<b>${fgr(x.f)}</b> · 🧵 <b>${x.f.fin || 0}</b></div>
       <div style="font-size:.72rem;color:#6b7280">${esc(x.v)} · ${eur(x.pr)}${x.why ? ` · <span class="badge b-amb" style="padding:1px 6px">${esc(x.why)}</span>` : ''}</div></div>
-    <div style="display:flex;align-items:center;gap:4px;flex:none"><button class="btn ghost cm" style="padding:2px 10px">−</button><b class="cn" style="min-width:18px;text-align:center">${x.q}</b><button class="btn ghost cp" style="padding:2px 10px">+</button></div>
-    <b class="ct" style="width:62px;text-align:right;font-size:.85rem;flex:none">${eur(x.pr * x.q)}</b>
+    <div style="display:flex;align-items:center;gap:4px;flex:none"><button class="btn ghost cm" style="padding:2px 8px">−</button><b class="cn" style="min-width:18px;text-align:center">${x.q}</b><button class="btn ghost cp" style="padding:2px 8px">+</button></div>
+    <b class="ct" style="width:54px;text-align:right;font-size:.8rem;flex:none">${eur(x.pr * x.q)}</b>
     <button class="cd" style="border:0;background:none;font-size:1.1rem;flex:none">🗑</button></div>`;
-  const body = `<div id="clist">${it.map(row).join('')}</div>
+  const body = `<div id="clist">${it.map((x, i) => (i === nMain && ext.length ? '<div style="margin:12px 0 2px;font-weight:700;font-size:.82rem;color:#6b7280">Per arrivare al minimo (non segnate, le più scarse): spunta per aggiungere</div>' : '') + row(x, i)).join('')}</div>
     <div id="cwarn" style="display:none;margin-top:8px;padding:8px 10px;border-radius:10px;background:#fffbeb;color:#92400e;font-size:.82rem"></div>
     <div id="ctot" style="margin:10px 0 6px;font-weight:700"></div>
     <button class="btn ghost" id="ccopy" style="width:100%">Copia lista spesa</button>`;
@@ -253,13 +260,14 @@ const printGrams = p => (p.colori || []).reduce((a, c) => a + num(c.g), 0);
 const printCalc = p => calc(printItems(p), p.minuti, { pid: p.pid, extra: p.extra, lav: p.lav });
 const hexOf = c => (c.fid && fil(c.fid) ? fil(c.fid).hex : '');
 function consume(f, g) { // scarico automatico: prima le bobine usate, poi apre le nuove
-  const w = f.peso || 1000, open0 = Math.max(0, f.residuo - f.nuove * w);
+  const w = f.peso || 1000, open0 = Math.max(0, f.residuo - f.nuove * w), t0 = tot(f);
   f.residuo = Math.max(0, f.residuo - g);
   if (g < open0) f.usate = Math.max(1, Math.ceil(f.usate * (open0 - g) / open0));
   else {
     const k = Math.min(f.nuove, Math.ceil((g - open0) / w)); f.nuove -= k;
     f.usate = f.residuo - f.nuove * w > 0.5 ? 1 : 0;
   }
+  if (tot(f) < t0) f.fin = (f.fin || 0) + (t0 - tot(f));
 }
 
 /* ---------- UI helpers ---------- */
@@ -411,9 +419,9 @@ function viewMag() {
   const nm = (a, b) => fname(a).localeCompare(fname(b)), cf = f => COLF.findIndex(c => c[0] === colFam(f.hex));
   const SORTS = { nome: (a, b) => (out(a) - out(b)) || nm(a, b), marca: (a, b) => (a.brand || '').localeCompare(b.brand || '') || nm(a, b), tipo: (a, b) => (a.type || '').localeCompare(b.type || '') || nm(a, b),
     colore: (a, b) => cf(a) - cf(b) || nm(a, b), qd: (a, b) => tot(b) - tot(a) || nm(a, b), qa: (a, b) => tot(a) - tot(b) || nm(a, b),
-    gd: (a, b) => gTot(b) - gTot(a) || nm(a, b), ga: (a, b) => gTot(a) - gTot(b) || nm(a, b), pd: (a, b) => (b.costo || 0) - (a.costo || 0) || nm(a, b), pa: (a, b) => (a.costo || 0) - (b.costo || 0) || nm(a, b) };
+    gd: (a, b) => gTot(b) - gTot(a) || nm(a, b), ga: (a, b) => gTot(a) - gTot(b) || nm(a, b), pd: (a, b) => (b.costo || 0) - (a.costo || 0) || nm(a, b), pa: (a, b) => (a.costo || 0) - (b.costo || 0) || nm(a, b), fd: (a, b) => (b.fin || 0) - (a.fin || 0) || nm(a, b) };
   rows.sort(SORTS[V.sort] || SORTS.nome);
-  const SL = { nome: 'Nome', marca: 'Marca', tipo: 'Tipo', colore: 'Colore', qd: 'Bobine: più prima', qa: 'Bobine: meno prima', gd: 'Grammi: più prima', ga: 'Grammi: meno prima', pd: 'Prezzo: alto prima', pa: 'Prezzo: basso prima' };
+  const SL = { nome: 'Nome', marca: 'Marca', tipo: 'Tipo', colore: 'Colore', qd: 'Bobine: più prima', qa: 'Bobine: meno prima', gd: 'Grammi: più prima', ga: 'Grammi: meno prima', pd: 'Prezzo: alto prima', pa: 'Prezzo: basso prima', fd: 'Più usati (esaurite)' };
   return `<div class="stats">
     <button class="stat ${V.flt === 'stock' ? 'on' : ''}" data-a="flt" data-t="1" data-k="stock"><b>${all.filter(f => !out(f)).length}</b><span>Tipi</span></button>
     <button class="stat ${V.flt === 'new' ? 'on' : ''}" data-a="flt" data-t="1" data-k="new"><b>${all.reduce((a, f) => a + (f.nuove || 0), 0)}</b><span>Nuove</span></button>
@@ -436,6 +444,7 @@ function filCard(f) {
         <div class="name"><a class="lk ${f.url ? 'has' : ''}" data-a="link" data-id="${f.id}" title="${f.url ? 'Apri link prodotto' : 'Cerca sul sito'}">${esc(f.color)} ${f.url ? '↗' : '🔍'}</a></div></div>
       <div class="money">${f.costo > 0 ? eur(f.costo) : '<span class="small">costo?</span>'}<small>bobina${f.pagg && f.auto !== 0 ? ' · dal sito' : ''}</small></div></div>
     <div class="bar ${isLow || isOut ? 'low' : ''}"><i style="width:${pct}%"></i></div>
+    <div class="small" style="margin-top:-3px;${f.fin ? 'color:#374151' : 'color:#9ca3af'}">🧵 Esaurite: <b>${f.fin || 0}</b></div>
     <div class="meta"><div class="steps">
       <div class="stp">Nuove <button data-a="n" data-id="${f.id}" data-k="nuove" data-d="-1">−</button><b>${f.nuove}</b><button data-a="n" data-id="${f.id}" data-k="nuove" data-d="1">+</button></div>
       <div class="stp">Usate <button data-a="n" data-id="${f.id}" data-k="usate" data-d="-1">−</button><b>${f.usate}</b><button data-a="n" data-id="${f.id}" data-k="usate" data-d="1">+</button></div></div>
@@ -882,6 +891,7 @@ function filSheet(f, pre) {
     ${f.pagg ? `<p class="hint" style="margin:0 0 10px">Prezzo letto dal sito il ${new Date(f.pagg).toLocaleDateString('it-IT')}${f.pvar ? ' (variante: ' + esc(f.pvar) + ')' : ''}</p>` : '<div style="height:8px"></div>'}
     <div class="f"><label>Codice a barre / QR</label><div class="row" style="flex-wrap:nowrap"><input id="fbc" class="inp" type="text" ${OF} value="${esc(f.barcode || '')}" placeholder="scansiona o scrivi"><button class="btn sm" type="button" id="fscan">📷</button></div></div>
     <div class="f"><label>Note</label><input id="fno" type="text" ${OF} value="${esc(f.note)}"></div>
+    <div class="f"><label>Bobine esaurite (storico)</label><input id="ffin" type="number" min="0" step="1" inputmode="numeric" ${OF} value="${f.fin || 0}"></div>
     <label class="row" style="font-size:.9rem;font-weight:600"><input id="fri" type="checkbox" ${f.riordina ? 'checked' : ''}> Forza riordino</label>
     <label class="row" style="font-size:.9rem;font-weight:600"><input id="fig" type="checkbox" ${f.ignora ? 'checked' : ''}> Ignora riordino (colore raro)</label>`;
   openSheet(isNew ? 'Nuova bobina' : 'Modifica bobina', body, {
@@ -924,7 +934,7 @@ function filSheet(f, pre) {
         brand: $('#fb', el).value.trim(), type: $('#ft', el).value.trim(), color, hex: $('#fh', el).value, url: nu,
         nuove: Math.max(0, Math.round(num($('#fn', el).value))), usate: Math.max(0, Math.round(num($('#fus', el).value))),
         peso: num($('#fp', el).value) || 1000, residuo: Math.max(0, num($('#fr', el).value)), costo: num($('#fk', el).value),
-        note: $('#fno', el).value.trim(), riordina: $('#fri', el).checked && !(nuDopo > nuPrima && f.riordina) ? 1 : 0, ignora: $('#fig', el).checked ? 1 : 0, stato, barcode: $('#fbc', el).value.trim(), auto: $('#fau', el).checked ? 1 : 0,
+        fin: Math.max(0, Math.round(num($('#ffin', el).value))), note: $('#fno', el).value.trim(), riordina: $('#fri', el).checked && !(nuDopo > nuPrima && f.riordina) ? 1 : 0, ignora: $('#fig', el).checked ? 1 : 0, stato, barcode: $('#fbc', el).value.trim(), auto: $('#fau', el).checked ? 1 : 0,
       });
       if (isNew) S.filaments.push(f); touch('filaments', f); render();
       if (isSunlu(f) && f.auto !== 0 && !f.url) refreshPrices(true);
@@ -1295,7 +1305,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.2</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.3</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
@@ -1447,7 +1457,7 @@ setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 30
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
 
 /* ---------- eventi globali ---------- */
-function stepFil(id, k, d) { const f = fil(id); if (k === 'nuove' && d > 0) { f.riordina = 0; f.mk = 0; } f[k] = Math.max(0, (f[k] || 0) + d); if (k === 'nuove') f.residuo = Math.max(0, f.residuo + d * f.peso); touch('filaments', f); render(); }
+function stepFil(id, k, d) { const f = fil(id); if (k === 'nuove' && d > 0) { f.riordina = 0; f.mk = 0; } if (k === 'usate' && d < 0 && (f.usate || 0) > 0) f.fin = (f.fin || 0) + 1; f[k] = Math.max(0, (f[k] || 0) + d); if (k === 'nuove') f.residuo = Math.max(0, f.residuo + d * f.peso); touch('filaments', f); render(); }
 function stepPrint(id, d) {
   const p = list('prints').find(x => x.id === id), prev = []; let used = 0;
   if (outList(p).length) {
