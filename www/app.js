@@ -431,7 +431,7 @@ function viewMag() {
   <div class="fbar"><button class="fbtn ${nFilt() ? 'on' : ''}" data-a="filt">⚙ Filtri${nFilt() ? ' (' + nFilt() + ')' : ''}</button><label class="fbtn sel">⇅ ${SL[V.sort] || "Nome"}<select id="fsort" ${OF}>${Object.entries(SL).map(([k, l]) => `<option value="${k}" ${V.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
   <div class="chips">${[['all', 'Tutti'], ['stock', 'In scorta'], ['low', 'Bassi'], ['done', 'Finiti'], ['dry', '💧 Essiccazione']].map(([k, l]) => `<button class="chip ${V.flt === k ? 'on' : ''}" data-a="flt" data-k="${k}">${l}</button>`).join('')}
     <button class="chip" data-a="scan">📷 Scansiona</button><button class="chip" data-a="prices">↻ Prezzi Sunlu</button>
-    ${V.flt === 'out' && rows.length ? '<button class="chip" data-a="copyreorder">Copia lista</button>' : ''}</div>
+    ${V.flt === 'out' && rows.length ? '<button class="chip" data-a="copyreorder">Copia lista</button>' : ''}${V.flt === 'out' && list('filaments').some(f => f.mk) ? `<button class="chip" data-a="unmk" style="background:#ede9fe;color:#6d28d9;border-color:#c4b5fd">✓ Deseleziona segnati (${list('filaments').filter(f => f.mk).length})</button>` : ''}</div>
   <div class="list">${rows.map(filCard).join('') || '<div class="empty">Nessuna bobina. Tocca + per aggiungerne una, oppure collega il cloud in Impostazioni.</div>'}</div>`;
 }
 function filCard(f) {
@@ -469,7 +469,21 @@ function viewSales() {
   ${Object.keys(byM).length > 1 ? `<div class="lab" style="margin:12px 0 4px">Per mese</div><table class="dt"><tr><th>Mese</th><th>Pezzi</th><th>Vendite</th><th>Margine</th></tr>${Object.keys(byM).sort().reverse().map(m => `<tr><td>${ml(m)}</td><td>${byM[m].n}</td><td>${eur(byM[m].r)}</td><td>${mg(byM[m].r, byM[m].c)}</td></tr>`).join('')}</table>` : ''}
   ${Object.keys(byO).length ? `<div class="lab" style="margin:12px 0 4px">Per oggetto</div><table class="dt"><tr><th>Oggetto</th><th>Pezzi</th><th>Vendite</th><th>Margine</th></tr>${Object.entries(byO).sort((a, b) => b[1].r - a[1].r).map(([n, o]) => `<tr><td>${esc(n)}</td><td>${o.n}</td><td>${eur(o.r)}</td><td>${mg(o.r, o.c)}</td></tr>`).join('')}</table>` : ''}
   <div class="lab" style="margin:12px 0 4px">Registro vendite</div>
-  <div class="list">${all.map(x => `<div class="qi"><div class="qh"><div class="qn">${esc(x.nome)}<small>${dl(x.data)} · ${x.qty || 1} × ${eur(x.prezzo)} · margine ${eur(rev(x) - cst(x))}${x.col ? ' · ' + esc(x.col.join(', ')) : ''}</small></div><b>${eur(rev(x))}</b><div class="qs"><button data-a="sdel" data-id="${x.id}" aria-label="Elimina">🗑</button></div></div></div>`).join('') || '<div class="empty">Nessuna vendita nel periodo. Tocca + o "💰 Vendi" su un oggetto.</div>'}</div>`;
+  <div class="list">${all.map(x => `<div class="qi"><div class="qh"><div class="qn">${esc(x.nome)}<small>${dl(x.data)} · ${x.qty || 1} × ${eur(x.prezzo)} · margine ${eur(rev(x) - cst(x))}${x.col ? ' · ' + esc(x.col.join(', ')) : ''}</small></div><b>${eur(rev(x))}</b><div class="qs"><button data-a="sedit" data-id="${x.id}" aria-label="Modifica">✎</button><button data-a="sdel" data-id="${x.id}" aria-label="Elimina">🗑</button></div></div></div>`).join('') || '<div class="empty">Nessuna vendita nel periodo. Tocca + o "💰 Vendi" su un oggetto.</div>'}</div>`;
+}
+function saleEdit(x) {
+  if (!x) return;
+  const o = x.pid && list('prints').find(p => p.id === x.pid), uc = o ? Math.round(unitCost(o) * 100) / 100 : 0;
+  const body = `<p style="margin:0 0 8px;font-weight:700">${esc(x.nome)}</p>
+    <div class="g2"><div class="f"><label>Quantità</label><input id="sq" type="number" min="1" step="1" inputmode="numeric" ${OF} value="${x.qty || 1}"></div>
+    <div class="f"><label>Prezzo per pezzo €</label><input id="sp" type="number" min="0" step="any" inputmode="decimal" ${OF} value="${x.prezzo || 0}"></div></div>
+    <div class="g2"><div class="f"><label>Costo per pezzo €</label><input id="sc" type="number" min="0" step="any" inputmode="decimal" ${OF} value="${x.costo || 0}"></div>
+    <div class="f"><label>Data</label><input id="sd" type="date" ${OF} value="${esc(x.data || isoD(new Date()))}"></div></div>
+    ${uc > 0 ? `<button class="btn ghost" type="button" id="suc" style="width:100%;margin-top:4px">Usa costo attuale (${eur(uc)})</button>` : ''}`;
+  openSheet('Modifica vendita', body, { label: 'Salva', init: el => { const b = $('#suc', el); if (b) b.onclick = () => { $('#sc', el).value = uc; }; }, save: el => {
+    x.qty = Math.max(1, Math.round(num($('#sq', el).value) || 1)); x.prezzo = num($('#sp', el).value); x.costo = num($('#sc', el).value); x.data = $('#sd', el).value || x.data;
+    touch('sales', x); render(); toast('Vendita aggiornata');
+  } });
 }
 function sellSheet(p) {
   let pr = p || null;
@@ -740,6 +754,7 @@ function ensureQ1(p) {
   Object.assign(q, { d: 0, cn: [], sc: 0, nome: p.nome, pl: pls.map(() => 0), pn: pls.map(x => x.name), pc: pls.map(x => x.colors) });
   touch('queue', q);
 }
+const soldT = p => soldN(p.id) + (p.vx || 0);
 const soldN = id => list('sales').filter(x => x.pid === id).reduce((a, x) => a + (x.qty || 1), 0);
 function printCard(p) {
   const g = printGrams(p), has = g > 0 || p.minuti > 0, c = has ? printCalc(p) : null, uc = unitCost(p), bo = outList(p), m = (c || p.cN > 0) ? p.prezzo - uc : null;
@@ -753,7 +768,7 @@ function printCard(p) {
     ${bo.length ? `<div class="dots" style="margin-bottom:6px">${bo.map(x => `<span class="dot">${x.q}× ${esc(x.o.nome)}</span>`).join('')}</div>
     <div class="meta"><div class="stp">Fatte <b>${p.nf || 0}</b></div><button class="chip sellb" data-a="pn" data-id="${p.id}" data-d="1">＋ Stampa completata</button></div></div>` : `
     <div class="meta"><div class="stp">In magazzino <button data-a="pn" data-id="${p.id}" data-d="-1">−</button><b>${p.scorta || 0}</b><button data-a="pn" data-id="${p.id}" data-d="1">+</button></div>
-      <button class="chip sellb" data-a="sell" data-id="${p.id}">💰 Vendi</button>${soldN(p.id) ? `<span class="small" style="color:#6b7280">vendute ${soldN(p.id)}</span>` : ''}
+      <button class="chip sellb" data-a="sell" data-id="${p.id}">💰 Vendi</button>${soldT(p) > 0 ? `<span class="small" style="color:#6b7280">vendute ${soldT(p)}</span>` : ''}
       ${p.file ? `<a class="lk has small" data-a="pfile" data-id="${p.id}">📎 File 3D</a>` : ''}</div></div>`}`;
 }
 
@@ -1019,6 +1034,7 @@ function printSheet(p, isNew) {
     <div class="f"><label>Nome oggetto</label><input id="pn" type="text" ${OF} value="${esc(p.nome)}" placeholder="es. Snoopy"></div>
     <div class="g2"><div class="f"><label>Prezzo vendita €</label><input id="pp" type="number" min="0" step="any" inputmode="decimal" ${OF} value="${p.prezzo || ''}"></div>
     <div class="f"><label>Pezzi in magazzino</label><input id="ps" type="number" min="0" step="1" inputmode="numeric" ${OF} value="${p.scorta || 0}"></div></div>
+    <div class="f"><label>Venduti in totale (modificabile: aggiungi vendite passate o fuori Spoolio)</label><input id="pvn" type="number" min="0" step="1" inputmode="numeric" ${OF} value="${soldT(p)}"></div>
     <div id="pcp"></div>
     <div class="lab" style="margin:8px 0 4px">Pezzi prodotti da questo progetto (solo se è un batch)</div><div id="orows">${(p.out || []).map(x => outRow(x)).join('')}</div>
     <button class="btn sm" type="button" id="oadd" style="margin-bottom:10px">+ Articolo prodotto</button>
@@ -1090,7 +1106,7 @@ function printSheet(p, isNew) {
     save: el => {
       const nome = $('#pn', el).value.trim(); if (!nome) { $('#pn', el).focus(); toast('Inserisci il nome'); return false; }
       Object.assign(p, {
-        nome, prezzo: num($('#pp', el).value), scorta: Math.max(0, Math.round(num($('#ps', el).value))),
+        nome, prezzo: num($('#pp', el).value), scorta: Math.max(0, Math.round(num($('#ps', el).value))), vx: Math.round(num($('#pvn', el).value)) - soldN(p.id),
         minuti: Math.round(num($('#ph', el).value) * 60 + num($('#pm', el).value)), note: $('#pno', el).value.trim(), pid,
         extra: num($('#pex', el).value), lav: num($('#plv', el).value), file: $('#pfl', el).value.trim(),
         colori: readRows($('#crows', el)).filter(r => r.name || num(r.g) > 0 || r.mm > 0).map(r => ({ fid: r.fid, nome: r.name || (fil(r.fid) ? fname(fil(r.fid)) : ''), g: num(r.g), m: r.mm || 0, piatto: r.pt || '' })),
@@ -1218,7 +1234,8 @@ function bbPanel() {
 
 /* ---------- coda di stampa ---------- */
 function viewQueue() {
-  const todo = list('queue').filter(q => !q.pl.every(Boolean));
+  const qHid = q => { const o = q.pid && list('prints').find(x => x.id === q.pid); return !!o && !outList(o).length && isTargetOf(o).length > 0; };
+  const todo = list('queue').filter(q => !q.pl.every(Boolean) && !qHid(q));
   const miss = todo.reduce((a, q) => a + q.pl.filter(x => !x).length, 0);
   const item = q => {
     const open = !!(V.qo || {})[q.id], left = q.pl.filter(x => !x).length, t = q.pl.reduce((a, x, i) => a + (x ? 0 : qMin(q, i)), 0);
@@ -1305,7 +1322,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.3</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.4</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
@@ -1523,6 +1540,8 @@ document.addEventListener('click', e => {
     if (act === 'copyrules') { share(RULES, 'Regole Firebase'); return; }
     if (act === 'filt') { filtSheet(); return; }
     if (act === 'cart') { cartSheet(); return; }
+    if (act === 'unmk') { const L = list('filaments').filter(f => f.mk); L.forEach(f => { f.mk = 0; touch('filaments', f); }); render(); toast('Deselezionati ' + L.length, () => { L.forEach(f => { f.mk = 1; touch('filaments', f); }); render(); }); return; }
+    if (act === 'sedit') { saleEdit(S.sales.find(q => q.id === id)); return; }
     if (act === 'copyreorder') { share('Da riordinare:\n' + list('filaments').filter(needRe).map(f => '- ' + fname(f)).join('\n'), 'Lista riordino'); return; }
     if (act === 'export') { exportData(); return; }
     if (act === 'import') { $('#impf').click(); return; }
