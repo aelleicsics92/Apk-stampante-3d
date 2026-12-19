@@ -584,14 +584,14 @@ function platesOf(p) {
 const qMin = (q, i) => { const o = q.pid && list('prints').find(x => x.id === q.pid), pl = o ? platesOf(o).find(x => x.name === (q.pn || [])[i]) : null; return pl ? pl.min : 0; };
 /* spunta/annulla un piatto della coda, scalando i grammi dal filamento scelto */
 function qDelta(f, fn) { const b = { n: f.nuove, u: f.usate, r: f.residuo }; fn(); return { fid: f.id, dn: f.nuove - b.n, du: f.usate - b.u, dr: f.residuo - b.r }; }
-function qApply(q, i) { // segna fatto: scala i filamenti assegnati; ritorna i grammi non assegnati
+function qApply(q, i, m) { // segna fatto: scala i filamenti assegnati; ritorna i grammi non assegnati
   q.cn = q.cn || []; q.cn[i] = [];
   let miss = 0;
   for (const e of (q.pc || [])[i] || []) {
     if (!(e.g > 0)) continue;
-    const f = e.fid && fil(e.fid);
-    if (!f) { if (!e.skip) miss += e.g; continue; }
-    q.cn[i].push(qDelta(f, () => consume(f, e.g))); touch('filaments', f);
+    const f = e.fid && fil(e.fid), gg = e.g * (m || 1);
+    if (!f) { if (!e.skip) miss += gg; continue; }
+    q.cn[i].push(qDelta(f, () => consume(f, gg))); touch('filaments', f);
   }
   q.pl[i] = 1; touch('queue', q); qCompleted(q); return miss;
 }
@@ -669,14 +669,32 @@ function colorPicker(title, g, cb) {
     });
   } });
 }
-function qTick(q, i, fromPick) {
+function qConfirm(q, i) { // popup di conferma del piatto, con moltiplicatore
+  if (q.pl[i]) { qTick(q, i); return; }
+  const ents = ((q.pc || [])[i] || []).filter(e => e.g > 0), nm = (q.pn || [])[i] || 'Piatto ' + (i + 1);
+  let m = 1;
+  const sum = () => ents.length ? ents.map(e => `<div class="row" style="justify-content:space-between;padding:3px 0;font-size:.9rem"><span>${esc(e.n || 'Colore da scegliere')}</span><b>${Math.round(e.g * m * 10) / 10} g${m > 1 ? ' <small style="color:#6b7280;font-weight:500">(' + Math.round(e.g * 10) / 10 + ' × ' + m + ')</small>' : ''}</b></div>`).join('') : '<p class="hint" style="margin:0">Nessun grammo previsto per questo piatto.</p>';
+  const body = `<p style="margin:0 0 8px;font-weight:700">${esc(q.nome)} · ${esc(nm)}</p>
+    <div class="lab" style="margin:4px 0">Quante volte è stato stampato questo piatto? (nessuna scelta = una volta)</div>
+    <div class="row" id="mlt" style="gap:8px;margin-bottom:10px">${[2, 3, 4].map(k => `<button type="button" class="chip" data-m="${k}" style="flex:1;justify-content:center;padding:10px 0;font-weight:700">×${k}</button>`).join('')}</div>
+    <div class="lab" style="margin:4px 0">Grammi che verranno scalati dal magazzino</div><div id="msum">${sum()}</div>`;
+  openSheet('Conferma piatto', body, { label: 'Conferma', init: el => {
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-m]'); if (!b) return; e.preventDefault();
+      m = m === +b.dataset.m ? 1 : +b.dataset.m;
+      $$('[data-m]', el).forEach(x => { const on = +x.dataset.m === m; x.style.background = on ? '#10b981' : ''; x.style.color = on ? '#fff' : ''; });
+      $('#msum', el).innerHTML = sum();
+    });
+  }, save: () => { setTimeout(() => qTick(q, i, 0, m), 30); } });
+}
+function qTick(q, i, fromPick, m) {
   if (q.pl[i]) { qUndo(q, i); render(); return; }
   const ents = (q.pc || [])[i] || [], e = ents.find(x => x.g > 0 && !x.fid && !x.skip);
   if (e) {
-    colorPicker((q.pn || [])[i] || 'Piatto ' + (i + 1), e.g, f => { if (f) { e.fid = f.id; e.n = fname(f); e.h = f.hex; } else e.skip = 1; touch('queue', q); qTick(q, i, 1); });
+    colorPicker((q.pn || [])[i] || 'Piatto ' + (i + 1), e.g, f => { if (f) { e.fid = f.id; e.n = fname(f); e.h = f.hex; } else e.skip = 1; touch('queue', q); qTick(q, i, 1, m); });
     return;
   }
-  const miss = qApply(q, i);
+  const miss = qApply(q, i, m);
   if (q.pl.every(Boolean)) { q.d = 1; touch('queue', q); }
   render();
   toast(q.pl.every(Boolean) ? (q.sc ? `${q.nome} completato: +1 in magazzino` : `${q.nome} completato`) : 'Piatto fatto' + (miss ? ' (colore non assegnato)' : ''), () => { qUndo(q, i); render(); });
@@ -1329,7 +1347,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.6</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.7</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
@@ -1530,9 +1548,9 @@ document.addEventListener('click', e => {
     if (act === 'bbtok') { (async () => { const t = $('#bb_tk').value.trim(); if (!t) { toast('Incolla il token'); return; } try { await bbFromToken(t, $('#bb_em').value.trim()); toast('Collegata'); BBON = false; bbConnect(); render(); } catch (err) { toast('Errore: ' + (err.message || err)); } })(); return; }
     if (act === 'bblogout') { bbDisconnect(); jset(BBK, {}); BBS = { st: {}, conn: 'off', err: '', t: 0 }; render(); return; }
     if (act === 'bbre') { BBON = false; bbConnect(); return; }
-    if (act === 'bbdone') { const q = S.queue.find(x => x.id === id); if (q) { jset(BBD, bbKey()); if (!q.pl[+a.dataset.i]) qTick(q, +a.dataset.i); } return; }
+    if (act === 'bbdone') { const q = S.queue.find(x => x.id === id); if (q) { jset(BBD, bbKey()); if (!q.pl[+a.dataset.i]) qConfirm(q, +a.dataset.i); } return; }
     if (act === 'bbpick') { bbPickSheet(); return; }
-    if (act === 'qpl') { const q = S.queue.find(x => x.id === id); if (q) { e.preventDefault(); qTick(q, +a.dataset.i); } return; }
+    if (act === 'qpl') { const q = S.queue.find(x => x.id === id); if (q) { e.preventDefault(); qConfirm(q, +a.dataset.i); } return; }
     if (act === 'qfail') { const q = S.queue.find(x => x.id === id); if (q) qFail(q, +a.dataset.i); return; }
     if (act === 'qcol') { const q = S.queue.find(x => x.id === id); if (q) qChoose(q, +a.dataset.i, +a.dataset.j); return; }
     if (act === 'qsec') { V.qs = V.qs || { w: 1 }; V.qs[a.dataset.k] = V.qs[a.dataset.k] ? 0 : 1; render(); return; }
