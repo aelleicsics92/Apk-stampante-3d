@@ -204,3 +204,8 @@ img,video,canvas{max-width:100%}
 .card[data-c="f"]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .card.mk{background:#f5f3ff;box-shadow:0 0 0 2.5px #7c3aed,0 4px 14px rgba(124,58,237,.18)}
 .badge.b-mk{background:#7c3aed;color:#fff;font-weight:700}
+
+/* popup centrati e proporzionati su schermi larghi */
+.sheet-bg{max-width:none}
+.sheet{max-width:min(100vw,720px)}
+@media (min-width:640px){.sheet-bg{align-items:center}.sheet{max-width:480px;border-radius:22px;max-height:88vh;padding-bottom:16px}}

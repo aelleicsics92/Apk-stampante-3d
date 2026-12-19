@@ -673,10 +673,10 @@ function qConfirm(q, i) { // popup di conferma del piatto, con moltiplicatore
   if (q.pl[i]) { qTick(q, i); return; }
   const ents = ((q.pc || [])[i] || []).filter(e => e.g > 0), nm = (q.pn || [])[i] || 'Piatto ' + (i + 1);
   let m = 1;
-  const sum = () => ents.length ? ents.map(e => `<div class="row" style="justify-content:space-between;padding:3px 0;font-size:.9rem"><span>${esc(e.n || 'Colore da scegliere')}</span><b>${Math.round(e.g * m * 10) / 10} g${m > 1 ? ' <small style="color:#6b7280;font-weight:500">(' + Math.round(e.g * 10) / 10 + ' × ' + m + ')</small>' : ''}</b></div>`).join('') : '<p class="hint" style="margin:0">Nessun grammo previsto per questo piatto.</p>';
+  const sum = () => ents.length ? '<div style="background:#f1f5f9;border-radius:14px;padding:6px 12px">' + ents.map(e => `<div class="row" style="justify-content:space-between;padding:3px 0;font-size:.9rem"><span>${esc(e.n || 'Colore da scegliere')}</span><b>${Math.round(e.g * m * 10) / 10} g${m > 1 ? ' <small style="color:#6b7280;font-weight:500">(' + Math.round(e.g * 10) / 10 + ' × ' + m + ')</small>' : ''}</b></div>`).join('') + (ents.length > 1 ? `<div class="row" style="justify-content:space-between;padding:5px 0 3px;border-top:1px solid #dbe2ea;margin-top:3px;font-size:.92rem"><span>Totale</span><b>${Math.round(ents.reduce((a, e) => a + e.g, 0) * m * 10) / 10} g</b></div>` : '') + '</div>' : '<p class="hint" style="margin:0">Nessun grammo previsto per questo piatto.</p>';
   const body = `<p style="margin:0 0 8px;font-weight:700">${esc(q.nome)} · ${esc(nm)}</p>
     <div class="lab" style="margin:4px 0">Quante volte è stato stampato questo piatto? (nessuna scelta = una volta)</div>
-    <div class="row" id="mlt" style="gap:8px;margin-bottom:10px">${[2, 3, 4].map(k => `<button type="button" class="chip" data-m="${k}" style="flex:1;justify-content:center;padding:10px 0;font-weight:700">×${k}</button>`).join('')}</div>
+    <div id="mlt" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">${[2, 3, 4].map(k => `<button type="button" class="chip" data-m="${k}" style="justify-content:center;padding:12px 0;font-size:1rem;font-weight:800;border-radius:14px">×${k}</button>`).join('')}</div>
     <div class="lab" style="margin:4px 0">Grammi che verranno scalati dal magazzino</div><div id="msum">${sum()}</div>`;
   openSheet('Conferma piatto', body, { label: 'Conferma', init: el => {
     el.addEventListener('click', e => {
@@ -1347,7 +1347,7 @@ function viewSet() {
       <pre class="code">${esc(SB_SQL)}</pre><button class="btn sm" data-a="copysql">Copia script Supabase</button></details></div>
   <div class="panel"><h3>Dati</h3><div class="row"><button class="btn sm" data-a="csvf">CSV bobine</button><button class="btn sm" data-a="csvp">CSV stampe</button><button class="btn sm" data-a="export">Backup completo</button><button class="btn sm" data-a="import">Ripristina backup</button></div>
     <div class="row" style="margin-top:8px"><button class="btn sm danger" data-a="wipe">Svuota archivio locale</button></div>
-    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.7</p></div>`;
+    <input type="file" id="impf" accept=".json,application/json" hidden><p class="hint">Spoolio · v6.8</p></div>`;
 }
 function savePrinters() {
   S.settings.printers = $$('#prl .prow').map(r => ({ id: r.dataset.id, nome: $('.pn', r).value.trim() || 'Stampante', watt: num($('.pw', r).value), usuraOra: num($('.pu', r).value) }));
