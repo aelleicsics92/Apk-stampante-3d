@@ -1223,7 +1223,7 @@ function bbCardInner() {
     ${m ? `<div class="small" style="margin-top:4px">Dalla coda: <b>${esc(m.q.nome)} · ${pn}</b>${m.exact ? '' : ' (probabile)'}</div>` : ''}
     ${fin && !done ? `<div style="display:flex;gap:8px;margin-top:8px">${m ? `<button class="btn primary sm" data-a="bbdone" data-id="${m.q.id}" data-i="${m.i}">✔ Segna fatto: ${pn}</button>` : ''}<button class="btn sm" data-a="bbpick">${m ? 'Altro piatto…' : 'Segna un piatto…'}</button></div>` : ''}`;
 }
-function renderBB() { const el = $('#bbcard'); if (el) el.innerHTML = bbCardInner(); }
+function renderBB() { const el = $('#bbcard'); if (el) el.innerHTML = bbCardInner(); if (typeof renderSugg === 'function') renderSugg(); }
 function bbMsg(m) { try { const j = JSON.parse(m.payload); if (j.print) { Object.assign(BBS.st, j.print); BBS.t = Date.now(); renderBB(); } } catch { } }
 async function bbConnect() {
   const P = BBP(), c = bbCfg(); if (!P || !c.tok || !c.dev || BBON) return;
@@ -1258,9 +1258,10 @@ function bbPanel() {
 }
 
 /* ---------- coda di stampa ---------- */
+const qHid = q => { const o = q.pid && list('prints').find(x => x.id === q.pid); return !!o && !outList(o).length && isTargetOf(o).length > 0; };
+const queueTodo = () => list('queue').filter(q => !q.pl.every(Boolean) && !qHid(q)).sort((a, b) => (b.top || 0) - (a.top || 0));
 function viewQueue() {
-  const qHid = q => { const o = q.pid && list('prints').find(x => x.id === q.pid); return !!o && !outList(o).length && isTargetOf(o).length > 0; };
-  const todo = list('queue').filter(q => !q.pl.every(Boolean) && !qHid(q));
+  const todo = queueTodo();
   const miss = todo.reduce((a, q) => a + q.pl.filter(x => !x).length, 0);
   const item = q => {
     const open = !!(V.qo || {})[q.id], left = q.pl.filter(x => !x).length, t = q.pl.reduce((a, x, i) => a + (x ? 0 : qMin(q, i)), 0);
@@ -1274,8 +1275,107 @@ function viewQueue() {
   };
   const bbc = BBP() && bbCfg().dev ? `<div class="qi" id="bbcard" style="margin-bottom:10px">${bbCardInner()}</div>` : '';
   return `${bbc}<div class="stats" style="grid-template-columns:repeat(2,1fr)"><div class="stat"><b>${todo.length}</b><span>Da stampare</span></div><div class="stat"><b>${miss}</b><span>Piatti mancanti</span></div></div>
+  ${suggCard()}
   ${todo.length ? [['w', 'In lavorazione', todo.filter(q => q.pl.some(Boolean))], ['c', 'In coda', todo.filter(q => !q.pl.some(Boolean))]].map(([k, t, L]) => { const o = (V.qs || { w: 1 })[k]; return `<div class="qsec"><button class="qsh" data-a="qsec" data-k="${k}"><span class="qarr${o ? ' o' : ''}">▸</span>${t}<span class="qcnt">${L.length}</span></button>${o ? `<div class="list">${L.map(item).join('') || '<div class="empty" style="padding:10px">Nessun progetto</div>'}</div>` : ''}</div>`; }).join('') : '<div class="empty">Coda vuota. Tocca + per aggiungere cosa stampare.</div>'}`;
 }
+/* ---------- suggerimenti piatti (orari negozio + priorità) ---------- */
+const hmMin = v => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || '').trim()); return m ? +m[1] * 60 + +m[2] : -1; };
+const clk = d => d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+const atMin = (b, m) => { const d = new Date(b); d.setHours(Math.floor(m / 60), m % 60, 0, 0); return d; };
+const shopDays = () => Array.isArray(S.settings.giorni) ? S.settings.giorni : [1, 2, 3, 4, 5, 6];
+function shopSlots() {
+  const s = S.settings, r = [];
+  [[s.ap1, s.ch1], [s.ap2, s.ch2]].forEach(([a, c]) => { const x = hmMin(a), y = hmMin(c); if (x >= 0 && y > x) r.push([x, y]); });
+  return r.sort((a, b) => a[0] - b[0]);
+}
+/* stato del negozio all'istante t: {open, end} se aperto, {open:0, next} se chiuso, {none} se orari non validi */
+function shopState(t) {
+  const sl = shopSlots(), dd = shopDays(); if (!sl.length || !dd.length) return { none: 1 };
+  for (let k = 0; k < 9; k++) {
+    const b = new Date(t); b.setHours(0, 0, 0, 0); b.setDate(b.getDate() + k);
+    if (!dd.includes(b.getDay())) continue;
+    for (const [a, c] of sl) { const A = atMin(b, a), C = atMin(b, c); if (t < C) return t >= A ? { open: 1, end: C } : { open: 0, next: A }; }
+  }
+  return { none: 1 };
+}
+const BB_RUN = ['RUNNING', 'PAUSE', 'PREPARE', 'SLICING'];
+/* quando si libera la stampante e che finestra (giorno / notte / pausa) offre */
+function suggCtx() {
+  const now = Date.now(), st = BBS.st || {}, run = BB_RUN.includes(st.gcode_state);
+  const free = new Date(Math.max(now, run ? (BBS.t || now) + (+st.mc_remaining_time || 0) * 60000 : now));
+  const a = shopState(free), ctx = { free, start: free, mode: 'day', W: 0, lab: 'Giorno', idle: free.getTime() <= now + 60000 ? 0 : 1 };
+  if (a.none) return { ...ctx, none: 1 };
+  if (!a.open) { // libera a negozio chiuso: il piatto parte alla riapertura
+    const b = shopState(a.next); ctx.start = a.next;
+    return { ...ctx, W: b.open ? (b.end - a.next) / 60000 : 0 };
+  }
+  const R = (a.end - free) / 60000;
+  if (R >= 60) return { ...ctx, W: R };
+  const n = shopState(new Date(a.end.getTime() + 60000)), nx = n.open ? a.end : n.next;
+  return { ...ctx, mode: 'night', lab: nx && nx.toDateString() === a.end.toDateString() ? 'Pausa' : 'Notte', W: nx ? (nx - free) / 60000 : 0 };
+}
+const suggFit = (d, c) => {
+  if (!d || !c.W) return 0.5;
+  if (c.mode === 'day') return d <= c.W ? 0.5 + 0.5 * d / c.W : Math.max(0, 0.45 - 0.45 * (d - c.W) / c.W);
+  return d <= c.W ? d / c.W : Math.max(0, 1 - (d - c.W) / 180);
+};
+const prOuts = p => outList(p).length ? outList(p).map(x => x.o) : [p];
+const prSold = p => Math.max(...prOuts(p).map(o => soldN(o.id)));
+const prStock = p => Math.min(...prOuts(p).map(o => Math.max(0, o.scorta || 0)));
+const prNeed = p => Math.max(...prOuts(p).map(o => { const s = soldN(o.id); return 0.6 / (1 + Math.max(0, o.scorta || 0)) + 0.4 * s / (s + 3); }));
+function suggCompute() {
+  const ctx = suggCtx(), todo = queueTodo(), wipMax = Math.max(1, Math.round(S.settings.wip || 4));
+  const wip = todo.filter(q => q.pl.some(Boolean)).length;
+  const act = BB_RUN.concat('FINISH').includes((BBS.st || {}).gcode_state) ? bbMatch() : null; // piatto in stampa adesso
+  const cur = act ? ((act.q.pc || [])[act.i] || []).map(e => e.fid).filter(Boolean) : [];
+  const pinTop = Math.max(0, ...todo.filter(q => q.top && Date.now() - q.top < 36 * 3600e3).map(q => q.top));
+  const prs = todo.map(q => q.pid && list('prints').find(x => x.id === q.pid));
+  const maxSold = Math.max(0, ...prs.filter(Boolean).map(prSold));
+  const out = [];
+  todo.forEach((q, k) => {
+    const isW = q.pl.some(Boolean); if (!isW && wip >= wipMax) return;
+    const pend = q.pl.map((x, i) => (!x && !(act && act.q === q && act.i === i) ? i : -1)).filter(i => i >= 0); if (!pend.length) return;
+    const left = pend.length, rem = pend.reduce((a, i) => a + qMin(q, i), 0), p = prs[k];
+    let best = null;
+    pend.forEach(i => {
+      const d = qMin(q, i), fit = suggFit(d, ctx), ents = ((q.pc || [])[i] || []).filter(e => e.fid);
+      const short = ents.some(e => { const f = fil(e.fid); return !f || gTot(f) < (e.g || 0); });
+      let sc = (isW ? 100 + 40 / left + 20 * (1 - Math.min(1, rem / 600)) : 0) + (p ? 25 * prNeed(p) : 0) + 20 * fit;
+      sc += short ? -10 : ents.length ? 4 : 0; if (!short && ents.some(e => cur.includes(e.fid))) sc += 3;
+      const pin = q.top === pinTop && pinTop && q.topi === i; if (pin) sc += 500;
+      if (!best || sc > best.sc) best = { q, i, d, sc, isW, left, short, pin, p, fit };
+    });
+    out.push(best);
+  });
+  out.sort((a, b) => b.sc - a.sc);
+  out.slice(0, 3).forEach(x => {
+    const t = [], sold = x.p ? prSold(x.p) : 0, st = x.p ? prStock(x.p) : -1;
+    if (x.pin) t.push('Fissato in cima');
+    t.push(x.left === 1 ? 'Chiude il progetto' : x.isW ? 'Progetto avviato' : 'Nuovo progetto');
+    if (st === 0) t.push('0 in stock'); else if (st === 1) t.push('1 in stock');
+    if (sold >= 3 && sold === maxSold) t.push('Più venduto');
+    if (x.short) t.push('Filamento corto');
+    else if (x.d && ctx.W) t.push(ctx.mode === 'day' ? (x.d <= ctx.W ? 'Entro chiusura' : 'Oltre chiusura') : (x.d >= 0.6 * ctx.W ? 'Sfrutta la ' + ctx.lab.toLowerCase() : ''));
+    x.tags = t.filter(Boolean);
+  });
+  return { ctx, items: out.slice(0, 3) };
+}
+function suggInner() {
+  const { ctx, items } = suggCompute(); if (!items.length) return '';
+  const [b, ...alts] = items, open = !!V.sg && alts.length > 0, pn = x => esc((x.q.pn || [])[x.i] || 'Piatto ' + (x.i + 1));
+  const badge = ctx.none ? 'Imposta gli orari' : ctx.mode === 'day' ? (b.d ? 'Giorno · fine ~' + clk(new Date(ctx.start.getTime() + b.d * 60000)) : 'Giorno · da ' + clk(ctx.start)) : ctx.lab + ' · ' + fmtT(ctx.W);
+  const info = ctx.none ? '' : `Stampante libera ${ctx.idle ? 'alle ' + clk(ctx.free) : 'ora'}${ctx.start - ctx.free > 60000 ? ' · avvio ' + clk(ctx.start) : ''}`;
+  const btns = (x, sm) => `<button class="${sm ? 'chip' : 'btn primary sm'}" data-a="sgok" data-id="${x.q.id}" data-i="${x.i}">✔${sm ? '' : ' Fatto'}</button><button class="${sm ? 'chip' : 'btn sm'}" data-a="sgtop" data-id="${x.q.id}" data-i="${x.i}">⬆${sm ? '' : ' In cima'}</button>`;
+  return `<div class="sgh" data-a="sgt"><span class="qarr${open ? ' o' : ''}">${alts.length ? '▸' : ''}</span><b>Prossimo consigliato</b><span class="sgb">${esc(badge)}</span></div>
+    <div class="qn">${esc(b.q.nome)}<small>${pn(b)} · ⏱ ${fmtT(b.d)}${info ? ' · ' + info : ''}</small></div>
+    <div class="sgt">${b.tags.slice(0, 3).map(t => `<span class="sgc">${esc(t)}</span>`).join('')}</div>
+    <div class="sga">${btns(b)}</div>
+    ${open ? alts.map(x => `<div class="sgr"><div class="qn">${esc(x.q.nome)}<small>${pn(x)} · ⏱ ${fmtT(x.d)} · ${esc(x.tags.slice(0, 2).join(', '))}</small></div>${btns(x, 1)}</div>`).join('') : ''}`;
+}
+function suggCard() { const h = suggInner(); return `<div class="qi sg" id="sugg"${h ? '' : ' hidden'}>${h}</div>`; }
+function renderSugg() { const el = $('#sugg'); if (!el) return; const h = suggInner(); el.innerHTML = h; el.hidden = !h; }
+setInterval(() => { if (V.tab === 'queue' && !document.querySelector('.sheet-bg')) renderSugg(); }, 60000);
+
 function queueSheet() {
   let pr = null;
   const body = `<div class="f"><label>Cosa stampare (cerca tra le salvate o scrivi nuovo)</label><input id="qnm" type="text" ${OF} autocomplete="off" placeholder="es. Snoopy"></div>
@@ -1316,11 +1416,18 @@ function viewSet() {
   const s = S.settings, c = cfg(), kwhP = s.kwh > 0 ? s.bolletta / s.kwh : 0;
   const srow = (k, l, sub, step = 'any') => `<div class="srow"><label for="s_${k}">${l}<small>${sub}</small></label><input class="inp" id="s_${k}" data-k="${k}" type="number" min="0" step="${step}" inputmode="decimal" ${OF} value="${s[k] ?? ''}"></div>`;
   const prow = p => `<div class="prow" data-id="${p.id}"><input class="inp pn" type="text" ${OF} value="${esc(p.nome)}" placeholder="Nome"><input class="inp pw" type="number" min="0" step="any" inputmode="decimal" ${OF} value="${p.watt}" placeholder="W"><input class="inp pu" type="number" min="0" step="any" inputmode="decimal" ${OF} value="${p.usuraOra}" placeholder="€/h"><button data-a="delpr" data-id="${p.id}" tabindex="-1">✕</button></div>`;
+  const trow = (k, l) => `<div class="srow"><label for="s_${k}">${l}</label><input class="inp" id="s_${k}" data-tk="${k}" type="time" ${OF} value="${esc(s[k] || '')}"></div>`;
+  const gg = shopDays(), DG = [[1, 'Lun'], [2, 'Mar'], [3, 'Mer'], [4, 'Gio'], [5, 'Ven'], [6, 'Sab'], [0, 'Dom']];
   return `<div class="panel"><h3>Stampanti</h3>
     <div class="prow ph"><span>Nome</span><span>Watt</span><span>Usura €/h</span><span></span></div>
     <div id="prl">${s.printers.map(prow).join('')}</div>
     <button class="btn sm" data-a="addpr">+ Stampante</button>
     <p class="hint">Watt = potenza media in stampa (Bambu P2S circa 120-180 W). Usura €/h = prezzo macchina / ore di vita. Con più stampanti scegli quale usare nel calcolo.</p></div>
+  <div class="panel"><h3>Orari di lavoro / stampa</h3>
+    ${trow('ap1', 'Apertura')}${trow('ch1', 'Chiusura (o pausa pranzo)')}${trow('ap2', 'Riapertura pomeriggio')}${trow('ch2', 'Chiusura serale')}
+    <p class="hint" style="margin:-2px 0 8px">Orario continuato: lascia vuoti riapertura e chiusura serale. Giorni di apertura:</p>
+    <div class="chips wrap" style="padding:0 0 8px">${DG.map(([d, l]) => `<button class="chip${gg.includes(d) ? ' on' : ''}" data-a="sgg" data-d="${d}">${l}</button>`).join('')}</div>
+    ${srow('wip', 'Max progetti in lavorazione', 'oltre, i suggerimenti non aprono nuovi progetti', '1')}</div>
   <div class="panel"><h3>Costi di stampa</h3>
     ${srow('kwh', 'kWh consumati nel mese', 'dalla bolletta')}${srow('bolletta', 'Costo bolletta €', 'stesso periodo')}
     <p class="hint" id="kwhinfo" style="margin:-2px 0 10px">= ${eur(kwhP)} per kWh</p>
@@ -1356,8 +1463,9 @@ function savePrinters() {
 function bindSet() {
   const root = $('#view');
   root.onchange = e => {
-    const k = e.target.dataset.k;
+    const k = e.target.dataset.k, tk = e.target.dataset.tk;
     if (k) { S.settings[k] = num(e.target.value); touch('settings', S.settings); }
+    if (tk) { S.settings[tk] = e.target.value; touch('settings', S.settings); }
     if (e.target.closest('#prl')) savePrinters();
     if (e.target.id === 'c_url' || e.target.id === 'c_code' || e.target.id === 'c_key') {
       setCfg({ key: $('#c_key').value.trim(), url: $('#c_url').value.trim().replace(/\.json$/, '').replace(/\/+$/, '').replace(/\/rest\/v1.*$/, ''), code: $('#c_code').value.trim().replace(/[^A-Za-z0-9_-]/g, '') });
@@ -1553,6 +1661,10 @@ document.addEventListener('click', e => {
     if (act === 'qpl') { const q = S.queue.find(x => x.id === id); if (q) { e.preventDefault(); qConfirm(q, +a.dataset.i); } return; }
     if (act === 'qfail') { const q = S.queue.find(x => x.id === id); if (q) qFail(q, +a.dataset.i); return; }
     if (act === 'qcol') { const q = S.queue.find(x => x.id === id); if (q) qChoose(q, +a.dataset.i, +a.dataset.j); return; }
+    if (act === 'sgt') { V.sg = !V.sg; renderSugg(); return; }
+    if (act === 'sgok') { const q = S.queue.find(x => x.id === id); if (q) qConfirm(q, +a.dataset.i); return; }
+    if (act === 'sgtop') { const q = S.queue.find(x => x.id === id); if (q) { q.top = Date.now(); q.topi = +a.dataset.i; touch('queue', q); (V.qo = V.qo || {})[q.id] = true; (V.qs = V.qs || { w: 1 })[q.pl.some(Boolean) ? 'w' : 'c'] = 1; render(); toast('Fissato in cima'); } return; }
+    if (act === 'sgg') { const d = +a.dataset.d, g = shopDays().slice(), i = g.indexOf(d); i >= 0 ? g.splice(i, 1) : g.push(d); S.settings.giorni = g; touch('settings', S.settings); render(); return; }
     if (act === 'qsec') { V.qs = V.qs || { w: 1 }; V.qs[a.dataset.k] = V.qs[a.dataset.k] ? 0 : 1; render(); return; }
     if (act === 'qtog') { V.qo = V.qo || {}; V.qo[id] = !V.qo[id]; render(); return; }
     if (act === 'qn') { const q = S.queue.find(x => x.id === id); if (q) { const d = +a.dataset.d; if (d > 0) { q.pl.push(0); (q.pn = q.pn || [])[q.pl.length - 1] = 'Piatto ' + q.pl.length; } else if (q.pl.length > 1) { q.pl.pop(); if (q.pn) q.pn.length = q.pl.length; } touch('queue', q); render(); } return; }
