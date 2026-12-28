@@ -1331,23 +1331,26 @@ function suggCompute() {
   const pinTop = Math.max(0, ...todo.filter(q => q.top && Date.now() - q.top < 36 * 3600e3).map(q => q.top));
   const prs = todo.map(q => q.pid && list('prints').find(x => x.id === q.pid));
   const maxSold = Math.max(0, ...prs.filter(Boolean).map(prSold));
-  const out = [];
+  const out = [], overs = [];
   todo.forEach((q, k) => {
     const isW = q.pl.some(Boolean); if (!isW && wip >= wipMax) return;
     const pend = q.pl.map((x, i) => (!x && !(act && act.q === q && act.i === i) ? i : -1)).filter(i => i >= 0); if (!pend.length) return;
     const left = pend.length, rem = pend.reduce((a, i) => a + qMin(q, i), 0), p = prs[k];
-    let best = null;
+    let best = null, over = null;
     pend.forEach(i => {
       const d = qMin(q, i), fit = suggFit(d, ctx), ents = ((q.pc || [])[i] || []).filter(e => e.fid);
       const short = ents.some(e => { const f = fil(e.fid); return !f || gTot(f) < (e.g || 0); });
       let sc = (isW ? 100 + 40 / left + 20 * (1 - Math.min(1, rem / 600)) : 0) + (p ? 25 * prNeed(p) : 0) + 20 * fit;
       sc += short ? -10 : ents.length ? 4 : 0; if (!short && ents.some(e => cur.includes(e.fid))) sc += 3;
       const pin = q.top === pinTop && pinTop && q.topi === i; if (pin) sc += 500;
-      if (!best || sc > best.sc) best = { q, i, d, sc, isW, left, short, pin, p, fit };
+      const c = { q, i, d, sc, isW, left, short, pin, p, fit };
+      if (ctx.mode === 'day' && ctx.W && d > ctx.W) { if (!over || d < over.d) over = c; return; } // sfora la chiusura: scartato
+      if (!best || sc > best.sc) best = c;
     });
-    out.push(best);
+    if (best) out.push(best); else if (over) overs.push(over);
   });
   out.sort((a, b) => b.sc - a.sc);
+  if (!out.length) out.push(...overs.sort((a, b) => a.d - b.d)); // nessun piatto entra: propone il più corto
   out.slice(0, 3).forEach(x => {
     const t = [], sold = x.p ? prSold(x.p) : 0, st = x.p ? prStock(x.p) : -1;
     if (x.pin) t.push('Fissato in cima');
