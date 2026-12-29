@@ -1274,9 +1274,10 @@ function viewQueue() {
       ${open ? `<div class="qp">${q.pl.map((x, i) => x ? '' : plate(i)).join('')}<div style="text-align:right"><button class="chip" data-a="qn" data-id="${q.id}" data-d="1">+ piatto</button></div></div>` : ''}</div>`;
   };
   const bbc = BBP() && bbCfg().dev ? `<div class="qi" id="bbcard" style="margin-bottom:10px">${bbCardInner()}</div>` : '';
-  return `${bbc}<div class="stats" style="grid-template-columns:repeat(2,1fr)"><div class="stat"><b>${todo.length}</b><span>Da stampare</span></div><div class="stat"><b>${miss}</b><span>Piatti mancanti</span></div></div>
+  const cq = (V.cq || '').trim().toLowerCase(), qm = q => !cq || [q.nome, ...(q.pn || [])].join(' ').toLowerCase().includes(cq);
+  return `<input class="search" id="cq" type="text" ${OF} placeholder="Cerca fra le stampe in coda e in lavorazione" value="${esc(V.cq || '')}" style="margin-bottom:10px">${bbc}<div class="stats" style="grid-template-columns:repeat(2,1fr)"><div class="stat"><b>${todo.length}</b><span>Da stampare</span></div><div class="stat"><b>${miss}</b><span>Piatti mancanti</span></div></div>
   ${suggCard()}
-  ${todo.length ? [['w', 'In lavorazione', todo.filter(q => q.pl.some(Boolean))], ['c', 'In coda', todo.filter(q => !q.pl.some(Boolean))]].map(([k, t, L]) => { const o = (V.qs || { w: 1 })[k]; return `<div class="qsec"><button class="qsh" data-a="qsec" data-k="${k}"><span class="qarr${o ? ' o' : ''}">▸</span>${t}<span class="qcnt">${L.length}</span></button>${o ? `<div class="list">${L.map(item).join('') || '<div class="empty" style="padding:10px">Nessun progetto</div>'}</div>` : ''}</div>`; }).join('') : '<div class="empty">Coda vuota. Tocca + per aggiungere cosa stampare.</div>'}`;
+  ${todo.length ? [['w', 'In lavorazione', todo.filter(q => q.pl.some(Boolean) && qm(q))], ['c', 'In coda', todo.filter(q => !q.pl.some(Boolean) && qm(q))]].map(([k, t, L]) => { const o = cq ? 1 : (V.qs || { w: 1 })[k]; return `<div class="qsec"><button class="qsh" data-a="qsec" data-k="${k}"><span class="qarr${o ? ' o' : ''}">▸</span>${t}<span class="qcnt">${L.length}</span></button>${o ? `<div class="list">${L.map(item).join('') || '<div class="empty" style="padding:10px">Nessun progetto</div>'}</div>` : ''}</div>`; }).join('') : '<div class="empty">Coda vuota. Tocca + per aggiungere cosa stampare.</div>'}`;
 }
 /* ---------- suggerimenti piatti (orari negozio + priorità) ---------- */
 const hmMin = v => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || '').trim()); return m ? +m[1] * 60 + +m[2] : -1; };
@@ -1695,6 +1696,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'q') { V.q = e.target.value; const p = e.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); }
+  if (e.target.id === 'cq') { V.cq = e.target.value; const p = e.target.selectionStart; render(); const q = $('#cq'); q.focus(); q.setSelectionRange(p, p); }
   if (e.target.id === 'pq') { V.pq = e.target.value; const p = e.target.selectionStart; render(); const q = $('#pq'); q.focus(); q.setSelectionRange(p, p); }
 });
 if (!S.meta.mig3) { S.meta.mig3 = 1; list('prints').forEach(ensureQueue); save(); }
@@ -1750,3 +1752,4 @@ document.addEventListener('focusout', () => setTimeout(() => { if (!document.act
 const H0 = Math.max(innerHeight, screen.height * 0.5);
 const kbCheck = () => document.body.classList.toggle('kbopen', Math.min(innerHeight, (window.visualViewport || { height: 1e9 }).height) < H0 * 0.78);
 addEventListener('resize', kbCheck); if (window.visualViewport) visualViewport.addEventListener('resize', kbCheck);
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'cq') e.target.blur(); });
